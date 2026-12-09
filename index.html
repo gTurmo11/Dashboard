@@ -1,0 +1,1406 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard stock OVES_v6.9</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<style>
+[hidden]{display:none !important}
+body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.tabular-nums{font-variant-numeric:tabular-nums}
+.dz-over{background:#e0f2fe !important;border-color:#0ea5e9 !important}
+.plan td,.plan th{white-space:nowrap}
+.sticky-l{position:sticky;left:0;z-index:2;background:#fff}
+.plan thead th{position:sticky;top:0;z-index:3;background:#f8fafc}
+.plan thead th.sticky-l{z-index:4}
+.plan tfoot td{position:sticky;bottom:0;z-index:3;background:#f8fafc;border-top:1px solid #e2e8f0}
+.plan tfoot td.sticky-l{z-index:4;background:#f8fafc}
+.plan .sticky-r{position:sticky;right:0;background:#f8fafc;border-left:2px solid #cbd5e1}
+.plan thead th.sticky-r{z-index:4}
+.plan tbody td.sticky-r{z-index:2}
+.plan tfoot td.sticky-r{z-index:4}
+select,input{color:inherit}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+</style>
+</head>
+<body class="bg-slate-100 text-slate-800">
+<header id="head" class="bg-slate-900 text-white sticky top-0 z-30 relative"></header>
+<main id="main" class="p-3 sm:p-4 max-w-[1700px] mx-auto"></main>
+<div id="ov" class="fixed inset-0 bg-black/40 z-40" hidden></div>
+<aside id="drawer" class="fixed right-0 top-0 h-full w-full max-w-md bg-white z-50 shadow-2xl overflow-y-auto" hidden></aside>
+<div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-lg text-sm text-white bg-slate-800 shadow-lg" hidden></div>
+<div id="addm"></div>
+<div id="expm"></div>
+
+<script>
+(function(){
+'use strict';
+/* ============ helpers ============ */
+const el=id=>document.getElementById(id);
+const p2=n=>String(n).padStart(2,'0');
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/[\r\n\t]+/g,' ').toLowerCase().replace(/\s+/g,' ').trim();
+const hk=s=>norm(s).replace(/[^a-z0-9]/g,'');
+const normName=s=>norm(s).replace(/[®™©]/g,'').replace(/\s+/g,' ').trim();
+const DN=(y,m,d)=>Math.floor(Date.UTC(y,m,d)/864e5);
+const ymd=dn=>{const d=new Date(Math.floor(dn)*864e5);return [d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()]};
+const dimOf=(y,m)=>new Date(Date.UTC(y,m+1,0)).getUTCDate();
+const mk=(y,m)=>y+'-'+p2(m+1);
+const isoDn=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s||'');return m?DN(+m[1],+m[2]-1,+m[3]):null};
+const dnIso=dn=>{const [y,m,d]=ymd(dn);return y+'-'+p2(m+1)+'-'+p2(d)};
+const addM=(dn,k)=>{const [y,m,d]=ymd(dn);const t=m+k;const yy=y+Math.floor(t/12),mm=((t%12)+12)%12;return DN(yy,mm,Math.min(d,dimOf(yy,mm)))};
+const localToday=()=>{const n=new Date();return DN(n.getFullYear(),n.getMonth(),n.getDate())};
+const MD=30.4375;
+const MON={es:['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'],en:['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],it:['gen','feb','mar','apr','mag','giu','lug','ago','set','ott','nov','dic']};
+function ck(v){let s=String(v==null?'':v).trim();if(/^\d+\.0+$/.test(s))s=s.replace(/\.0+$/,'');return s.replace(/^0+(?=\d)/,'')}
+function cleanNumber(v){
+  if(typeof v==='number')return isFinite(v)?v:0;
+  if(v==null)return 0;
+  let s=String(v).replace(/[\s\u00a0]/g,'');if(!s)return 0;
+  let neg=false;
+  if(/^\(.*\)$/.test(s)){neg=true;s=s.slice(1,-1)}
+  if(/-$/.test(s)){neg=true;s=s.slice(0,-1)}
+  if(s[0]==='-'){neg=true;s=s.slice(1)}else if(s[0]==='+')s=s.slice(1);
+  s=s.replace(/[^\d.,]/g,'');if(!s)return 0;
+  const lc=s.lastIndexOf(','),ld=s.lastIndexOf('.');
+  if(lc>=0&&ld>=0){const dec=lc>ld?',':'.';const th=dec===','?'.':',';s=s.split(th).join('').replace(dec,'.')}
+  else if(lc>=0){const a=s.split(',');s=(a.length>2||(a[1].length===3&&a[0].length<=3&&a[0]!=='0'))?a.join(''):a.join('.')}
+  else if(ld>=0){const a=s.split('.');if(a.length>2||(a[1].length===3&&a[0].length<=3&&a[0]!=='0'))s=a.join('')}
+  const n=parseFloat(s);return isNaN(n)?0:(neg?-n:n);
+}
+const isEmpty=v=>v==null||String(v).trim()===''||String(v).trim()==='-';
+const MN={ene:0,jan:0,gen:0,feb:1,mar:2,mrz:2,abr:3,apr:3,may:4,mai:4,mag:4,jun:5,giu:5,jul:6,lug:6,ago:7,aug:7,sep:8,set:8,oct:9,okt:9,ott:9,nov:10,dic:11,dez:11,dec:11};
+function parseMonth(v){
+  if(v==null||v==='')return null;
+  if(v instanceof Date){if(isNaN(v))return null;const d=new Date(v.getTime()+432e5);return {y:d.getFullYear(),m:d.getMonth()}}
+  if(typeof v==='number'){if(v>20000&&v<80000&&window.XLSX){const o=XLSX.SSF.parse_date_code(v);if(o)return {y:o.y,m:o.m-1}}return null}
+  const s=norm(v);
+  let m=/^(\d{4})[-\/.](\d{1,2})(?:[-\/.]\d{1,2})?$/.exec(s);
+  if(m&&+m[2]>=1&&+m[2]<=12)return {y:+m[1],m:+m[2]-1};
+  m=/^([a-z]{3,9})\.?[\s\-\/'.]*(\d{2}|\d{4})$/.exec(s);
+  if(m){const k=MN[m[1].slice(0,3)];if(k!=null){let y=+m[2];if(y<100)y+=2000;return {y,m:k}}}
+  return null;
+}
+function toISO(v){
+  if(v instanceof Date&&!isNaN(v)){const d=new Date(v.getTime()+432e5);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
+  const s=String(v==null?'':v).trim();
+  if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(0,10);
+  const m=/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/.exec(s);
+  if(m){let y=+m[3];if(y<100)y+=2000;return y+'-'+p2(m[2])+'-'+p2(m[1])}
+  return '';
+}
+/* ============ i18n ============ */
+const TX=`tab_res|RESUMEN|SUMMARY|RIEPILOGO
+tab_det|DETALLE|DETAIL|DETTAGLIO
+tab_plan|PLANNING|PLANNING|PLANNING
+tab_evo|EVOLUCIÓN STOCK|STOCK EVOLUTION|EVOLUZIONE STOCK
+pl_hint|Arrastra un pedido a otro mes · clic en la cantidad para editarla · ● cambia el estado · 👁 simula su cancelación · ✕ lo elimina · + añade · Entrega = fin de mes|Drag an order to another month · click the quantity to edit it · ● changes the status · 👁 simulates its cancellation · ✕ removes it · + adds · Delivery = end of month|Trascina un ordine in un altro mese · clic sulla quantità per modificarla · ● cambia lo stato · 👁 simula l'annullamento · ✕ lo elimina · + aggiungi · Consegna = fine mese
+pl_del|Eliminar pedido del plan|Remove order from plan|Elimina ordine dal piano
+pl_add|Añadir pedido|Add order|Aggiungi ordine
+pl_added|pedidos añadidos|orders added|ordini aggiunti
+pl_deleted|pedidos eliminados|orders removed|ordini eliminati
+pl_new|Nuevo pedido|New order|Nuovo ordine
+pl_qty|Cantidad (uds)|Quantity (units)|Quantità (pz)
+pl_month|Mes de entrega|Delivery month|Mese di consegna
+pl_cancel|Cancelar|Cancel|Annulla
+pl_create|Añadir|Add|Aggiungi
+pl_addtag|Añadido manualmente|Added manually|Aggiunto manualmente
+pl_export|Exportar PO Plan|Export PO Plan|Esporta PO Plan
+pl_export_tip|Descarga el plan de pedidos con los cambios, en formato PO Plan (colores = estado) para volver a importarlo en Datos|Downloads the order plan with your changes in PO Plan format (colors = status) so it can be imported again in Data|Scarica il piano ordini con le modifiche, in formato PO Plan (colori = stato) per reimportarlo in Dati
+pl_exported|PO Plan exportado|PO Plan exported|PO Plan esportato
+pl_expm|Pedidos mes actual|This month orders|Ordini mese corrente
+pl_expm_tip|Exporta un Excel con todos los pedidos que deben llegar este mes|Exports an Excel with all orders arriving this month|Esporta un Excel con tutti gli ordini in arrivo questo mese
+pl_expm_none|No hay pedidos para este mes|No orders for this month|Nessun ordine per questo mese
+pl_expm_ok|Pedidos del mes exportados|Monthly orders exported|Ordini del mese esportati
+pl_code|CódigoMaterial|ItemCode|CodiceMateriale
+pl_grp|Grupo|Group|Gruppo
+pl_expm_dt|Fecha esperada|Expected delivery|Data prevista
+pl_expm_qty|Cantidad|Quantity|Quantità
+pl_obs|Observaciones|Observations|Osservazioni
+pl_expm_fn|OVES_Llegadas_|OVES_Arrivals_|OVES_Arrivi_
+pl_late|Retrasado (mes anterior)|Overdue (previous month)|In ritardo (mese precedente)
+pl_noexp|No hay pedidos para exportar|No orders to export|Nessun ordine da esportare
+pl_chg|Cambio|Change|Modifica
+pl_chg_added|Añadido|Added|Aggiunto
+pl_chg_moved|Movido|Moved|Spostato
+pl_chg_deleted|Eliminado|Removed|Eliminato
+pl_chg_status|Estado cambiado|Status changed|Stato modificato
+pl_chg_sheet|Cambios|Changes|Modifiche
+pl_new_m|Mes nuevo|New month|Nuovo mese
+pl_edit_q|Editar cantidad|Edit quantity|Modifica quantità
+pl_stedit|Cambiar estado|Change status|Cambia stato
+pl_edited|pedidos editados|orders edited|ordini modificati
+pl_qty0|Cantidad original|Original quantity|Quantità originale
+pl_chg_qty|Cantidad cambiada|Quantity changed|Quantità modificata
+hid_btn|Ocultar|Hide|Nascondi
+hid_btn_tip|Ocultar este producto de todas las vistas (Planning, Detalle, Evolución…)|Hide this product from all views (Planning, Detail, Evolution…)|Nascondi questo prodotto da tutte le viste (Planning, Dettaglio, Evoluzione…)
+hid_n|productos ocultos|hidden products|prodotti nascosti
+hid_show|Mostrar|Show|Mostra
+hid_all|Mostrar todos|Show all|Mostra tutti
+hid_none|Todos los productos están ocultos|All products are hidden|Tutti i prodotti sono nascosti
+pl_hide|Ocultar pedido (simular cancelación)|Hide order (simulate cancellation)|Nascondi ordine (simula annullamento)
+pl_show|Volver a mostrar el pedido|Show order again|Mostra di nuovo l'ordine
+pl_hidden|pedidos ocultos|orders hidden|ordini nascosti
+pl_hid1|Oculto (no cuenta en la simulación)|Hidden (not counted in the simulation)|Nascosto (non conteggiato nella simulazione)
+pl_moved|pedidos movidos|orders moved|ordini spostati
+pl_reset|Restaurar plan original|Restore original plan|Ripristina piano originale
+pl_before|antes|before|prima
+pl_total|Total pedidos|Total orders|Totale ordini
+pl_orders|ped.|ord.|ord.
+pl_totcol|Total|Total|Totale
+tab_log|HISTORIAL|HISTORY|STORICO
+ses_title|Sesión compartida (.json)|Shared session (.json)|Sessione condivisa (.json)
+ses_export|Exportar sesión|Export session|Esporta sessione
+ses_import|Importar sesión|Import session|Importa sessione
+ses_imported|Sesión importada|Session imported|Sessione importata
+ses_exported|Sesión exportada. Este planning es ahora la versión vigente y los cambios quedan en el historial|Session exported. This planning is now the current version and the changes are kept in the history|Sessione esportata. Questo planning è ora la versione corrente e le modifiche restano nello storico
+err_session|No es una sesión OVES válida (.json)|Not a valid OVES session (.json)|Non è una sessione OVES valida (.json)
+ses_ed|Iniciales del editor|Editor initials|Iniziali dell'editor
+ses_ed_ph|p. ej. GT|e.g. GT|es. GT
+ses_ed_err|Introduce entre 2 y 5 letras o números|Enter 2 to 5 letters or digits|Inserisci tra 2 e 5 lettere o numeri
+ses_note|Comentario (opcional)|Comment (optional)|Commento (opzionale)
+ses_note_ph|p. ej. Retrasado el pedido de diciembre|e.g. December order delayed|es. Ritardato l'ordine di dicembre
+ses_pub|Publicar y descargar|Publish and download|Pubblica e scarica
+ses_vs_last|Cambios respecto a la última versión|Changes since the last version|Modifiche rispetto all'ultima versione
+ses_vs_base|Cambios respecto al PO Plan original|Changes vs the original PO Plan|Modifiche rispetto al PO Plan originale
+ses_last|Última versión|Latest version|Ultima versione
+log_pending|cambios sin publicar desde la última versión|unpublished changes since the last version|modifiche non pubblicate dall'ultima versione
+log_pending0|cambios respecto al PO Plan original|changes vs the original PO Plan|modifiche rispetto al PO Plan originale
+log_uptodate|Sin cambios pendientes de publicar|No unpublished changes|Nessuna modifica da pubblicare
+log_none|Aún no hay versiones publicadas. Exporta una sesión para crear la primera.|No published versions yet. Export a session to create the first one.|Nessuna versione pubblicata. Esporta una sessione per creare la prima.
+log_latest|última|latest|ultima
+log_nochg|sin cambios|no changes|nessuna modifica
+log_added|Añadido|Added|Aggiunto
+log_deleted|Eliminado|Removed|Eliminato
+log_modified|Modificado|Changed|Modificato
+log_view_chg|Cambios|Changes|Modifiche
+log_view_plan|Planning de esta versión|Planning of this version|Planning di questa versione
+log_before|antes|before|prima
+log_base|Respecto al PO Plan original|Vs the original PO Plan|Rispetto al PO Plan originale
+log_leg_mod|modificado|changed|modificato
+log_leg_add|añadido|added|aggiunto
+log_leg_del|eliminado|removed|eliminato
+log_empty_chg|Sin cambios en esta versión|No changes in this version|Nessuna modifica in questa versione
+pl_back|Adelantar un mes|Move one month earlier|Anticipa di un mese
+pl_fwd|Retrasar un mes|Move one month later|Posticipa di un mese
+pl_restore|Restaurar|Restore|Ripristina
+pl_from|Movido desde|Moved from|Spostato da
+pl_date|Entrega|Delivery|Consegna
+pl_so|Stockout con pedidos|Stockout with orders|Stockout con ordini
+pl_gap|Mes con rotura de stock|Month with stockout|Mese con rottura di stock
+pl_orig|Mes original|Original month|Mese originale
+pl_cur|Mes actual|Current month|Mese attuale
+pl_status|Estado|Status|Stato
+ignore|Ignorar EIYZEY|Ignore EIYZEY|Ignora EIYZEY
+stockAt|Stock a fecha|Stock as of|Stock al
+data|Datos|Data|Dati
+excel|Excel|Excel|Excel
+settings|Ajustes|Settings|Impostazioni
+set_safety|Alta desde (meses)|High from (months)|Alta da (mesi)
+set_look|Baja bajo (meses)|Low below (months)|Bassa sotto (mesi)
+set_safm|Stock seguridad (meses)|Safety stock (months)|Scorta sicurezza (mesi)
+set_safmode|Cálculo seguridad|Safety method|Calcolo sicurezza
+saf_roll|Móvil mes a mes|Rolling month by month|Mobile mese per mese
+saf_avg|Media meses activos (FC>0)|Avg active months (FC>0)|Media mesi attivi (FC>0)
+set_over|Sobrestock (meses)|Overstock (months)|Sovrastock (mesi)
+st_all|Todos|All|Tutti
+st_red|Baja|Low|Bassa
+st_amber|Media|Medium|Media
+st_green|Alta|High|Alta
+st_sky|Sobrestock|Overstock|Sovrastock
+st_launch|Lanzamiento|Launch|Lancio
+st_ign|Ignorado|Ignored|Ignorato
+search|Buscar…|Search…|Cerca…
+sort_cat|Catálogo|Catalog|Catalogo
+sort_urg|Urgencia|Urgency|Urgenza
+sort_stock|Stock|Stock|Stock
+sort_name|Nombre|Name|Nome
+c_prod|Producto|Product|Prodotto
+c_now|Total disp.|Total avail.|Totale disp.
+c_libre|Libre|Free|Libero
+c_cal|Calidad|Quality|Qualità
+c_res|Reservada|Reserved|Riservata
+c_blo|Bloqueada|Blocked|Bloccata
+c_cov|Cobertura|Coverage|Copertura
+c_so|Stockout|Stockout|Stockout
+c_rest|Próxima comanda|Next order|Prossimo ordine
+units|uds|units|pz
+noSo|Sin stockout|No stockout|Nessuno stockout
+empty|Arrastra los ficheros en Datos|Drop your files in Data|Trascina i file in Dati
+emptyFc|Falta el Forecast|Forecast missing|Forecast mancante
+noUniv|Sin productos con forecast|No products with forecast|Nessun prodotto con forecast
+openData|Abrir Datos|Open Data|Apri Dati
+needStock|Falta el Stock por Lote|Stock by Lot missing|Stock per Lotto mancante
+covChart|Cobertura (meses)|Coverage (months)|Copertura (mesi)
+covIso|Aislada|Isolated|Isolata
+covOrd|Con pedidos|With orders|Con ordini
+prov|Nombre provisional|Provisional name|Nome provvisorio
+blockRisk|Riesgo de bloqueo|Block risk|Rischio blocco
+fefo|⚠ FEFO|⚠ FEFO|⚠ FEFO
+fefoA|Pedido con caducidad anterior a un lote en stock|PO lot expires before a stock lot|Lotto d'ordine in scadenza prima di un lotto in stock
+fefoB|Se consumió un lote fresco antes que uno antiguo|A fresher lot was used before an older one|Consumato un lotto più fresco prima di uno più vecchio
+launchStart|inicio|start|inizio
+libre|Libre|Free|Libero
+calidad|Calidad|Quality|Qualità
+bloq|Bloqueada|Blocked|Bloccata
+risk|En riesgo|At risk|A rischio
+t_cov|Cobertura|Coverage|Copertura
+t_so|Stockout|Stockout|Stockout
+t_next|Próxima comanda|Next order|Prossimo ordine
+t_target|Objetivo seguridad|Safety target|Obiettivo sicurezza
+ovMark|Sobrestock por producto (vida útil − bloqueo)|Overstock per product (shelf life − blocking)|Sovrastock per prodotto (shelf life − blocco)
+ovLim|Sobrestock desde|Overstock from|Sovrastock da
+evo|Evolución|Evolution|Evoluzione
+evo_neg|valores negativos (déficit) bajo el gráfico|negative values (deficit) shown below the chart|valori negativi (deficit) sotto il grafico
+evo_leg_in|llegada de pedido|order arrival|arrivo ordine
+evo_leg_exp|unidades que caducan (se bloquean) sin haberse consumido|units expiring (blocking) before being consumed|unità in scadenza (blocco) prima del consumo
+evo_exp_tip|se bloquean sin consumir|block unconsumed|bloccate senza consumo
+lotsChart|Stock por lote|Stock by lot|Stock per lotto
+fcRow|Consumo FC|FC consumption|Consumo FC
+eomRow|Stock fin de mes|End-of-month stock|Stock fine mese
+evoExp|Caducan (bloqueo)|Expiring (blocked)|In scadenza (blocco)
+c_exp|Caducidad|Expiry|Scadenza
+poRow|Pedidos|Orders|Ordini
+lotsT|Lotes|Lots|Lotti
+ordersT|Pedidos|Orders|Ordini
+os_conf|Confirmada|Confirmed|Confermato
+os_delay|Retrasada|Delayed|In ritardo
+os_unconf|Sin confirmar|Unconfirmed|Non confermato
+os_cancel|Cancelada|Cancelled|Annullato
+os_noinfo|Sin info|No info|Senza info
+loss|Bloqueo|Block loss|Blocco
+target|Objetivo|Target|Obiettivo
+plan_stock|Stock fin de mes|End-of-month stock|Stock fine mese
+plan_fc|+ Consumo FC|+ FC consumption|+ Consumo FC
+plan_ord|Con pedidos|With orders|Con ordini
+plan_iso|Aislado|Isolated|Isolato
+c_today|Stock hoy|Stock today|Stock oggi
+c_covto|Cobertura hasta|Coverage until|Copertura fino a
+dm_global|Suelta aquí cualquier fichero (Excel o sesión .json)|Drop any file here (Excel or .json session)|Trascina qui qualsiasi file (Excel o sessione .json)
+dm_drop|Arrastra o haz clic|Drop or click|Trascina o clicca
+dm_rows|filas|rows|righe
+dm_rm|Quitar|Remove|Rimuovi
+dm_date|Fecha stock|Stock date|Data stock
+dm_unlinked|sin enlazar|unlinked|non collegati
+dm_mismatch|lote ≠ material|lot ≠ material|lotto ≠ materiale
+dm_link|Vincular…|Link…|Collega…
+dm_clear|Borrar todo|Clear all|Cancella tutto
+dm_confirm|¿Seguro?|Sure?|Sicuro?
+dm_noidb|IndexedDB bloqueado: datos solo en memoria|IndexedDB blocked: data in memory only|IndexedDB bloccato: dati solo in memoria
+dm_fc|Forecast|Forecast|Forecast
+dm_po|Plan de pedidos|PO plan|Piano ordini
+dm_mat|Stock por Material|Stock by Material|Stock per Materiale
+dm_lot|Stock por Lote|Stock by Lot|Stock per Lotto
+dm_item|ItemList|ItemList|ItemList
+dm_close|Cerrar|Close|Chiudi
+ok_loaded|Cargado|Loaded|Caricato
+err_unknown|Fichero no reconocido|File not recognized|File non riconosciuto
+err_type|Tipo de fichero incorrecto|Wrong file type|Tipo di file errato
+err_read|Error al leer|Read error|Errore di lettura
+err_xlsx|Librería Excel no disponible|Excel library unavailable|Libreria Excel non disponibile
+err_export|Error al exportar|Export error|Errore di esportazione
+sel|Producto|Product|Prodotto
+prev|Anterior|Previous|Precedente
+next|Siguiente|Next|Successivo
+lang|Idioma|Language|Lingua
+tip_ign|Producto ignorado|Ignored product|Prodotto ignorato
+tip_late|Pedido pasado: llega al inicio|Past order: arrives at start|Ordine passato: arriva all'inizio
+tip_blocked|Bloqueado por fecha|Blocked by date|Bloccato per data
+tip_iso|Aislado|Isolated|Isolato
+mat_tot|Material|Material|Materiale
+lot_tot|Lote|Lot|Lotto
+cat_sample|Muestra|Sample|Campione
+grp_samples|Muestras|Samples|Campioni
+tip_libre|Libre utilización|Free use|Utilizzo libero
+tip_cal|Calidad (cuenta como disponible)|Quality (counts as available)|Qualità (conta come disponibile)
+tip_blo|Bloqueada + lotes pasados de fecha|Blocked + lots past block date|Bloccata + lotti oltre data di blocco
+tip_res|Reservada (se descuenta del disponible)|Reserved (deducted from available)|Riservata (detratta dal disponibile)
+tip_risk|Stock que se bloqueará sin consumir|Stock that will block unused|Stock che si bloccherà senza essere consumato`;
+const I18N={es:{},en:{},it:{}};
+TX.split('\n').forEach(l=>{const a=l.split('|');I18N.es[a[0]]=a[1];I18N.en[a[0]]=a[2];I18N.it[a[0]]=a[3]||a[2]});
+const t=k=>(I18N[S.set.lang]&&I18N[S.set.lang][k])||I18N.es[k]||k;
+/* ============ state ============ */
+const TYPES=['fc','po','mat','lot','item'];
+const S={docs:{fc:null,po:null,mat:null,lot:null,item:null},
+  set:{lang:'es',ign:true,safety:6,look:3,over:12,safM:6,safMode:'roll',fSt:'all',fGrp:'',sort:'cat',pFc:false,pIso:false,hid:{}},
+  ov:{},mv:{},hid:{},del:{},add:[],qd:{},links:{},hist:[],log:[],tab:'res',sel:null,ui:{q:'',drawer:false,gear:false,chipU:false,chipM:false,clr:false,add:null,trash:false,exp:null,logSel:null,logv:'chg'}};
+let M={ok:false,products:[],months:[],unlinked:[],mism:[]};
+let CH={},covInfo=[];const DRAG={key:null,code:null};
+const COL={red:'#ef4444',amber:'#f59e0b',green:'#22c55e',sky:'#0ea5e9',launch:'#8b5cf6',ign:'#94a3b8'};
+const OSC={conf:'#22c55e',delay:'#ef4444',unconf:'#eab308',noinfo:'#64748b',cancel:'#cbd5e1'};
+const OSK={conf:'os_conf',delay:'os_delay',unconf:'os_unconf',noinfo:'os_noinfo',cancel:'os_cancel'};
+const SEED=[['AICISI Multidose 9ml (Brinzolamida)','200835'],['CENTRO VISION 4 PLUS (10 tabs)','200583'],['CENTRO VISION 4 PLUS (30 tabs)','200581'],['Colircusi Antiedem MDU 10ml ES','200387'],['COLIRCUSÍ ANTIEDEMA','200387'],['EIYZEY (PFS)','200773'],['EIYZEY (VIAL)','200774'],['LATAFOR 60x0.2ml','200833'],['LATAFOR 60x0.2ml (Latanoprost/Timolol)','200833'],['Oftalmolosa Cusi Antiedem Ointment 5g ES','200388'],['OFTALMOLOSA CUSÍ ANTIEDEMA','200388'],['OFTALMOLOSA CUSÍ HIDROCORTISONA','200384'],['Oftalmolosa Cusi Cloramfenicol 3g','200389'],['OFTALMOLOSA CUSÍ CLORAMFENICOL','200389'],['OMNIMOXA SDU 30x0.40ml','200751'],['OMNIMOXA PF 30x0.40ml','200751'],['Omnitears Gel sine 20x0.35ml','200441'],['OMNITEARS Gel SDU 20x0.35ml','200441'],['Omnitears Gel sine 5x0.35ml','200442'],['OMNITEARS Gel SDU 5x0.35ml','200442'],['Omnitears Lipocur 10 ml','200496'],['OMNITEARS Lipocur 5 ml','200498'],['OmniTears Lipocur Muestra 5 ml','200498'],['Omnitears SafeDrop Gel 0.3 % 10 ml','200430'],['OMNITEARS Gel 10 ml','200430'],['Omnitears SafeDrop Gel Muestra 0.3 % 5 ml','200434'],['OMNITEARS Gel 5 ml','200434'],['Omnitears SafeDrop Soft 0.1 % 10 ml','200417'],['OMNITEARS Soft 10 ml','200417'],['Omnitears SafeDrop Soft Muestra 0.1% 5ml','200412'],['OMNITEARS Soft 5 ml','200412'],['OMNITEARS Plus 10 ml','200422'],['OMNITEARS Plus 5 ml','200426'],['TRAGLASIN 30x0.2ml','200334'],['VISIOTAN 60x0.2ml','200940'],['VISIOTAN 30x0.2ml','200495'],['SYNTRAGUT 60x0.2ml','201178'],['Vit-A-Vision 5 g','200494'],['Vit-A-Vision 5g','200494']];
+/* ============ formatting ============ */
+const fmt=n=>{if(n==null||isNaN(n))return '–';const r=Math.round(n);const s=String(Math.abs(r)).replace(/\B(?=(\d{3})+(?!\d))/g,S.set.lang==='en'?',':'.');return (r<0?'-':'')+s};
+const fm=x=>(x==null||isNaN(x)?0:x).toFixed(1).replace('.',S.set.lang==='en'?'.':',');
+const fd=dn=>{const [,m,d]=ymd(dn);return p2(d)+'/'+p2(m+1)};
+const fdy=dn=>{const [y,m,d]=ymd(dn);return p2(d)+'/'+p2(m+1)+'/'+String(y).slice(2)};
+const fdY=dn=>{const [y,m,d]=ymd(dn);return p2(d)+'/'+p2(m+1)+'/'+y};
+const fmm=(y,m)=>(MON[S.set.lang]||MON.es)[m]+'-'+String(y).slice(2);
+const fmk=k=>{const a=String(k).split('-');return fmm(+a[0],+a[1]-1)};
+const fdt=ts=>{const d=new Date(ts);return p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+String(d.getFullYear()).slice(2)+' '+p2(d.getHours())+':'+p2(d.getMinutes())};
+/* ============ storage ============ */
+const DB={db:null,ok:false,mem:{}};
+function dbOpen(){return new Promise(res=>{let done=false;const fin=()=>{if(!done){done=true;res()}};setTimeout(fin,1500);
+  try{const r=indexedDB.open('oves_stock_v4',1);r.onupgradeneeded=()=>{r.result.createObjectStore('kv')};r.onsuccess=()=>{DB.db=r.result;DB.ok=true;fin()};r.onerror=fin;r.onblocked=fin}catch(e){fin()}})}
+function dbGet(k){return new Promise(res=>{if(!DB.ok)return res(DB.mem[k]);try{const q=DB.db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>res(DB.mem[k])}catch(e){res(DB.mem[k])}})}
+function dbSet(k,v){DB.mem[k]=v;return new Promise(res=>{if(!DB.ok)return res();try{const tx=DB.db.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);tx.oncomplete=res;tx.onerror=res;tx.onabort=res}catch(e){res()}})}
+function dbDel(k){delete DB.mem[k];return new Promise(res=>{if(!DB.ok)return res();try{const tx=DB.db.transaction('kv','readwrite');tx.objectStore('kv').delete(k);tx.oncomplete=res;tx.onerror=res;tx.onabort=res}catch(e){res()}})}
+const saveSet=()=>dbSet('set',S.set);
+function toast(msg,err){const e=el('toast');e.textContent=msg;e.style.background=err?'#b91c1c':'#1e293b';e.hidden=false;clearTimeout(toast.tm);toast.tm=setTimeout(()=>{e.hidden=true},3500)}
+/* ============ parsers ============ */
+function parseStockAoa(aoa){
+  let hi=-1;
+  for(let i=0;i<aoa.length&&i<80;i++){const hs=(aoa[i]||[]).map(hk);if(hs.includes('cantidadlibre')&&hs.includes('codigomaterial')){hi=i;break}}
+  if(hi<0)return null;
+  const H=aoa[hi].map(hk),ix=n=>H.indexOf(n);
+  const c={code:ix('codigomaterial'),desc:ix('descripcion'),alm:H.findIndex(h=>h.startsWith('almacen')),lote:ix('lote'),cad:H.findIndex(h=>h.startsWith('caduc')),libre:ix('cantidadlibre'),cal:ix('cantidadcalidad'),blo:ix('cantidadbloqueada'),res:ix('cantidadreservada'),dis:ix('cantidaddisponible')};
+  const isLot=c.lote>=0,rows=[],destr=[];
+  const num=(r,i)=>i>=0?cleanNumber(r[i]):0;
+  for(let i=hi+1;i<aoa.length;i++){
+    const r=aoa[i]||[];const code=ck(r[c.code]);if(!code)continue;
+    const alm=norm(c.alm>=0?r[c.alm]:'');
+    const o={code,desc:String(c.desc>=0&&r[c.desc]!=null?r[c.desc]:'').trim(),lote:isLot?String(r[c.lote]==null?'':r[c.lote]).trim():'',exp:isLot&&c.cad>=0?toISO(r[c.cad]):'',libre:num(r,c.libre),cal:num(r,c.cal),blo:num(r,c.blo),res:num(r,c.res),dis:num(r,c.dis)};
+    if(alm.includes('destruc'))destr.push(o);else if(alm.includes('venta'))rows.push(o);
+  }
+  return {type:isLot?'lot':'mat',rows,destr};
+}
+function parseFcAoa(aoa){
+  let hi=-1;
+  for(let i=0;i<aoa.length&&i<80;i++){if((aoa[i]||[]).map(hk).includes('artikelnummerkurz')){hi=i;break}}
+  if(hi<0)return null;
+  const H=aoa[hi].map(hk);
+  const kc=H.indexOf('artikelnummerkurz'),ac=H.indexOf('artikelnummer'),nc=H.findIndex(h=>h.startsWith('artikelbez')),pc=H.findIndex(h=>h.startsWith('packungsg'));
+  const mc=[];aoa[hi].forEach((v,j)=>{const pm=parseMonth(v);if(pm)mc.push({j,k:mk(pm.y,pm.m)})});
+  const rows=[];
+  for(let i=hi+1;i<aoa.length;i++){
+    const r=aoa[i]||[];const code=ck(kc>=0?r[kc]:'')||ck(ac>=0?r[ac]:'');if(!code)continue;
+    const vals={};mc.forEach(({j,k})=>{if(vals[k]==null&&!isEmpty(r[j]))vals[k]=cleanNumber(r[j]);else if(!(k in vals))vals[k]=null});
+    rows.push({code,name:String(nc>=0&&r[nc]!=null?r[nc]:'').trim(),pack:String(pc>=0&&r[pc]!=null?r[pc]:'').trim(),vals});
+  }
+  return {rows,months:mc.map(m=>m.k)};
+}
+function parseItemAoa(aoa){
+  let hi=-1;
+  for(let i=0;i<aoa.length&&i<80;i++){if((aoa[i]||[]).map(hk).includes('productnumber')){hi=i;break}}
+  if(hi<0)return null;
+  const H=aoa[hi].map(hk),cc=H.indexOf('productnumber'),nc=H.indexOf('productname'),dc=H.findIndex(h=>h.startsWith('bestbefore'));
+  const rows=[];
+  for(let i=hi+1;i<aoa.length;i++){const r=aoa[i]||[];const code=ck(r[cc]);if(!code)continue;rows.push({code,name:String(nc>=0&&r[nc]!=null?r[nc]:'').trim(),days:dc>=0?cleanNumber(r[dc]):0})}
+  return {rows};
+}
+function parsePO(wb){
+  const E=XLSX.utils;
+  const sn=wb.SheetNames.find(n=>norm(n)==='calendar');if(!sn)return null;
+  const ws=wb.Sheets[sn];if(!ws||!ws['!ref'])return null;
+  const rg=E.decode_range(ws['!ref']),cell=(r,c)=>ws[E.encode_cell({r,c})];
+  let hr=-1,c0=0;
+  for(let r=rg.s.r;r<=rg.e.r&&r<rg.s.r+60&&hr<0;r++){
+    for(let c=rg.s.c;c<=rg.e.c;c++){const x=cell(r,c);if(x&&x.v!=null&&String(x.v).trim()!==''){if(norm(x.v)==='product'){hr=r;c0=c}break}}
+  }
+  if(hr<0)return null;
+  const mc=[];
+  for(let c=c0+1;c<=rg.e.c;c++){const x=cell(hr,c);if(!x)continue;const pm=parseMonth(x.v);if(pm)mc.push({c,k:mk(pm.y,pm.m)})}
+  const orders=[];
+  for(let r=hr+1;r<=rg.e.r;r++){
+    const nc=cell(r,c0);if(!nc||nc.v==null||String(nc.v).trim()==='')break;
+    const name=String(nc.v).trim();
+    mc.forEach(({c,k})=>{
+      const x=cell(r,c);if(!x||x.v==null||x.v==='')return;
+      const q=typeof x.v==='number'?x.v:cleanNumber(x.v);if(!(q>0))return;
+      /* Color de la celda: verde (tema 9 / RGB verdoso) = confirmada · amarillo = sin confirmar · rosa = retrasada · rojo = cancelada · SIN color = sin info */
+      const sty=x.s||{},fg=sty.fgColor||{},bg=sty.bgColor||{};
+      let f=String(fg.rgb||(sty.patternType==='solid'?bg.rgb:'')||'').toUpperCase();if(f.length===6)f='FF'+f;
+      const cm=(x.c||[]).map(z=>z.t||'').join(' ');
+      const greenRgb=/^[0-9A-F]{8}$/.test(f)&&(()=>{const r=parseInt(f.slice(2,4),16),g=parseInt(f.slice(4,6),16),b=parseInt(f.slice(6,8),16);return g>r+15&&g>b+15})();
+      const isGreen=fg.theme===9||(sty.patternType==='solid'&&bg.theme===9)||greenRgb;
+      const cmCancel=/cancel/i.test(cm)&&!/can.?t be cancel|cannot be cancel|anymore/i.test(cm);
+      const st=(cmCancel||f==='FFFF0000')?'cancel':f==='FFFFC1C1'?'delay':f==='FFFFFFA3'?'unconf':isGreen?'conf':'noinfo';
+      orders.push({name,month:k,qty:q,status:st});
+    });
+  }
+  const descs=[];
+  const sd=wb.SheetNames.find(n=>norm(n)==='product description');
+  if(sd){
+    const aoa=E.sheet_to_json(wb.Sheets[sd],{header:1,raw:true,defval:null});
+    let hi=-1;for(let i=0;i<aoa.length&&i<40;i++){if((aoa[i]||[]).map(hk).includes('productdescription')){hi=i;break}}
+    if(hi>=0){
+      const H=aoa[hi].map(hk),ni=H.indexOf('productdescription'),sm=H.indexOf('shelflifemonth'),sy=H.indexOf('shelflifeyear'),cat=H.findIndex(h=>h==='rxotc'||h.startsWith('rx'));
+      for(let i=hi+1;i<aoa.length;i++){const r=aoa[i]||[];const nm=String(r[ni]==null?'':r[ni]).trim();if(!nm)continue;
+        const m=sm>=0?cleanNumber(r[sm]):0,y=sy>=0?cleanNumber(r[sy]):0;
+        descs.push({name:nm,shelfM:m>0?m:(y>0?y*12:0),cat:cat>=0&&r[cat]!=null?String(r[cat]).trim():''})}
+    }
+  }
+  return {orders,descs};
+}
+async function parseFile(file){
+  const buf=await file.arrayBuffer();const u8=new Uint8Array(buf);
+  const head=new TextDecoder('utf-8').decode(u8.subarray(0,Math.min(u8.length,4096))).replace(/^\uFEFF/,'').trimStart();
+  const meta={name:file.name,loaded:Date.now()};
+  if(head[0]==='<'){
+    let txt=new TextDecoder('utf-8').decode(u8);
+    if(txt.indexOf('\uFFFD')>=0)txt=new TextDecoder('windows-1252').decode(u8);
+    const dom=new DOMParser().parseFromString(txt,'text/html');
+    for(const tb of dom.querySelectorAll('table')){
+      const aoa=[...tb.rows].map(r=>[...r.cells].map(c=>c.textContent.replace(/\s+/g,' ').trim()));
+      const r=parseStockAoa(aoa);
+      if(r)return {type:r.type,doc:Object.assign(meta,{date:dnIso(localToday()),rows:r.rows,destr:r.destr,n:r.rows.length})};
+    }
+    throw new Error('unknown');
+  }
+  if(!window.XLSX)throw new Error('xlsx');
+  const wb=XLSX.read(u8,{type:'array',cellDates:true,cellStyles:true});
+  for(const sn of wb.SheetNames){
+    const aoa=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:null});
+    let r=parseStockAoa(aoa);
+    if(r)return {type:r.type,doc:Object.assign(meta,{date:dnIso(localToday()),rows:r.rows,destr:r.destr,n:r.rows.length})};
+    r=parseFcAoa(aoa);
+    if(r)return {type:'fc',doc:Object.assign(meta,{rows:r.rows,months:r.months,n:r.rows.length})};
+    r=parseItemAoa(aoa);
+    if(r)return {type:'item',doc:Object.assign(meta,{rows:r.rows,n:r.rows.length})};
+  }
+  const po=parsePO(wb);
+  if(po)return {type:'po',doc:Object.assign(meta,{orders:po.orders,descs:po.descs,n:po.orders.length})};
+  throw new Error('unknown');
+}
+/* ============ engine ============ */
+function simulate(P,orders,X){
+  const {d0,dEnd,months}=X,nM=months.length,all=[],L=[];
+  const mkLot=(id,q,rem,exp,block,po,arr)=>{const l={idx:all.length,id,q,rem,exp:exp==null?1e12:exp,block:block==null?1e12:block,exp0:exp,block0:block,po,arr,depl:null,lost:0,done:false};all.push(l);L.push(l);return l};
+  P.simLots.forEach(l=>mkLot(l.id,l.q,l.q,l.exp,l.block,false,d0));
+  L.sort((a,b)=>a.exp-b.exp);
+  const pend=orders.filter(o=>o.arrDn<=X.dEnd).sort((a,b)=>a.arrDn-b.arrDn);let pi=0;
+  const eom=new Array(nM).fill(0),snap=new Array(nM),lossM=new Array(nM).fill(0),defM=new Array(nM).fill(false);
+  let def=0,so=null,maxDef=0,fefoA=false;
+  const [sy,sm]=ymd(d0);
+  for(let d=d0;d<=dEnd;d++){
+    const [y,m,dd]=ymd(d),mi=(y-sy)*12+m-sm;
+    while(pi<pend.length&&pend[pi].arrDn<=d){
+      const o=pend[pi++],exp=addM(o.arrDn,P.shelf),bl=addM(exp,-P.bm),take=Math.min(def,o.qty);
+      def-=take;
+      if(L.some(x=>!x.po&&!x.done&&x.exp0!=null&&x.rem>1e-9&&x.exp>exp))fefoA=true;
+      mkLot('PO '+o.month,o.qty,o.qty-take,exp,bl,true,o.arrDn);
+      L.sort((a,b)=>a.exp-b.exp);
+    }
+    for(const l of L){if(!l.done&&l.rem>1e-9&&l.block<=d){l.lost=l.rem;l.lostMi=mi;lossM[mi]+=l.rem;l.rem=0;l.done=true}}
+    const rate=P.fc[mi]/months[mi].dim;
+    if(rate>0){
+      let avail=0;for(const l of L)if(!l.done)avail+=l.rem;
+      let need=rate;
+      if(avail<need-1e-9){if(so==null)so=d+(avail/need);def+=need-avail;need=avail}
+      for(const l of L){
+        if(need<=1e-9)break;if(l.done)continue;
+        const tk=Math.min(l.rem,need);l.rem-=tk;need-=tk;
+        if(l.rem<=1e-9){l.rem=0;l.done=true;l.depl=d+(rate-need)/rate}
+      }
+    }
+    if(def>maxDef)maxDef=def;if(def>1e-9)defM[mi]=true;
+    if(dd===months[mi].dim){let s=0;for(const l of L)s+=l.rem;eom[mi]=s-def;snap[mi]=all.map(l=>l.rem)}
+  }
+  return {eom,snap,all,lossM,defM,so,maxDef,fefoA,loss:all.reduce((s,l)=>s+l.lost,0)};
+}
+function fefoHist(bmOf){
+  const h=S.hist,out={};if(!h||h.length<2)return out;
+  const A=h[h.length-2],B=h[h.length-1];
+  const grp=s=>{const g={};s.rows.forEach(r=>{(g[r[0]]||(g[r[0]]={}))[r[1]+'|'+r[2]]={exp:r[2],q:r[3]}});return g};
+  const ga=grp(A),gb=grp(B),bd=isoDn(B.date)||0;
+  for(const c in gb){
+    if(!ga[c])continue;const a=ga[c],b=gb[c],ks=Object.keys(b).filter(k=>a[k]&&b[k].exp);
+    for(const y of ks){
+      if(a[y].q-b[y].q<=0.5)continue;
+      for(const x of ks){
+        if(x===y||!(b[x].exp<b[y].exp))continue;
+        if(b[x].q>0.5&&b[x].q>=a[x].q-1e-4&&addM(isoDn(b[x].exp),-bmOf(c))>bd)out[c]=true;
+      }
+    }
+  }
+  return out;
+}
+function calcStatus(p){
+  /* Estado = cobertura SIN pedidos (stock actual aislado): los pedidos no son fiables en fecha */
+  if(p.ign)return 'ign';if(p.launch)return 'launch';if(p.noFc&&p.now<=0)return 'green';
+  /* Baja: stockout en menos de 'look' meses · Media: entre 'look' y 'safety' meses · Alta: cobertura >= stock de seguridad · Sobrestock: supera la vida útil restante */
+  if(p.stockI!=null&&p.stockI-M.d0<=S.set.look*MD)return 'red';
+  if(!p.covIge&&p.covI<S.set.safety)return 'amber';
+  if(p.over)return 'sky';
+  return 'green';
+}
+function build(){
+  M={ok:false,products:[],months:[],unlinked:[],mism:[]};
+  const D=S.docs,fc=D.fc;if(!fc||!(D.lot||D.mat))return;
+  const today=localToday(),stDoc=D.lot||D.mat;
+  const d0=(stDoc&&isoDn(stDoc.date))||today;
+  const [sy,sm]=ymd(d0),startKey=mk(sy,sm);
+  const fcBy=new Map();
+  fc.rows.forEach(r=>{let e=fcBy.get(r.code);if(!e){e={code:r.code,name:r.name,pack:r.pack,vals:{},any:false};fcBy.set(r.code,e)}
+    for(const k in r.vals){const v=r.vals[k];if(v!=null){e.vals[k]=(e.vals[k]||0)+v;e.any=true}}});
+  const inc=[...fcBy.values()].filter(e=>e.any);
+  let lastKey=startKey;inc.forEach(e=>{for(const k in e.vals)if(e.vals[k]!=null&&k>lastKey)lastKey=k});
+  const months=[];{let y=sy,m=sm;const [ly,lm]=lastKey.split('-').map(Number);
+    while(y<ly||(y===ly&&m<=lm-1)){months.push({k:mk(y,m),y,m,dim:dimOf(y,m)});m++;if(m>11){m=0;y++}}}
+  const dEnd=DN(months[months.length-1].y,months[months.length-1].m+1,0);
+  const X={d0,dEnd,months};M.d0=d0;
+  const fi=Math.max(0,months.findIndex(m=>m.k>=fc.months[0]));
+  const matBy={},lotBy={},names={};
+  (D.mat?D.mat.rows:[]).forEach(r=>{const e=matBy[r.code]||(matBy[r.code]={libre:0,cal:0,blo:0,res:0});e.libre+=r.libre;e.cal+=r.cal;e.blo+=r.blo;e.res+=r.res;if(r.desc&&!names[r.code])names[r.code]=r.desc});
+  (D.lot?D.lot.rows:[]).forEach(r=>{const a=lotBy[r.code]||(lotBy[r.code]=[]);
+    const f=a.find(x=>x.lote===r.lote&&x.exp===r.exp);if(f){f.libre+=r.libre;f.cal+=r.cal;f.blo+=r.blo}else a.push({lote:r.lote,exp:r.exp,libre:r.libre,cal:r.cal,blo:r.blo});
+    if(r.desc&&!names[r.code])names[r.code]=r.desc});
+  const itemBy={};(D.item?D.item.rows:[]).forEach(r=>{if(!itemBy[r.code]||!(itemBy[r.code].days>0))itemBy[r.code]=r});
+  const idx=new Map(),put=(n,c)=>{const k=normName(n);if(k&&!idx.has(k))idx.set(k,c)};
+  for(const c in names)put(names[c],c);
+  fcBy.forEach(e=>{put(e.name,e.code);if(e.pack)put(e.name+' '+e.pack,e.code)});
+  SEED.forEach(a=>put(a[0],a[1]));
+  const uni=new Set(inc.map(e=>e.code)),unl=new Map();
+  const link=n=>{const k=normName(n);const c=S.links[k]||idx.get(k)||null;if(!c)unl.set(k,n);return c};
+  const descBy={};
+  if(D.po)D.po.descs.forEach(d=>{const c=link(d.name);if(c&&uni.has(c)&&!descBy[c])descBy[c]=d});
+  const ordBy={};
+  /* M.orphO = pedidos del PO Plan que no se han podido ligar a ningún producto: se conservan tal cual al fijar una versión */
+  if(D.po)D.po.orders.forEach(o=>{const c=link(o.name);if(c&&uni.has(c))(ordBy[c]||(ordBy[c]=[])).push(o);else(M.orphO||(M.orphO=[])).push(o)});
+  M.unlinked=[...unl.entries()].map(([k,name])=>({k,name}));
+  const prods=[];
+  inc.forEach(e=>{
+    const c=e.code,nm=names[c],name=nm||(e.name+(e.pack?' '+e.pack:'')),nn=norm(name);
+    const it=itemBy[c],desc=descBy[c]||{};
+    const sample=/muestr|sample|muster/.test(nn)||/muestr|sample|muster/.test(norm(e.name||''))||(it&&/muestr|sample|muster/.test(norm(it.name||'')));
+    const ign=S.set.ign&&/eiyzey/i.test(name+' '+e.name);
+    const bm=sample?0:(it&&it.days>0?Math.round(it.days/30):(/omnitears|vit-?a-?vision|vitavision/.test(nn)?7:6));
+    const shelf=desc.shelfM>0?desc.shelfM:24;
+    const fcA=months.map(m=>e.vals[m.k]||0);
+    const mat=matBy[c],lots=lotBy[c]||[];
+    const lotsAll=lots.map(l=>{const exp=isoDn(l.exp);return {id:l.lote||'—',q:l.libre+l.cal,exp,block:exp==null?null:addM(exp,-bm),blo:l.blo}});
+    const simLots=[],blockedL=[];
+    lotsAll.forEach(l=>{if(l.q<=0)return;if(l.block!=null&&l.block<=d0)blockedL.push(l);else simLots.push(Object.assign({},l))});
+    const src=mat||{libre:lots.reduce((s,l)=>s+l.libre,0),cal:lots.reduce((s,l)=>s+l.cal,0),blo:lots.reduce((s,l)=>s+l.blo,0),res:0};
+    /* Disponible = Libre + Calidad − Reservada (la reservada ya está comprometida). La reserva solo viene en el stock por material; para la simulación FEFO se descuenta de los lotes que antes se bloquean (los primeros en salir) */
+    const resQ=Math.max(0,src.res||0);
+    if(!lots.length&&mat&&mat.libre+mat.cal-resQ>0)simLots.push({id:'—',q:mat.libre+mat.cal-resQ,exp:null,block:null});
+    if(lots.length&&resQ>0){let r=resQ;simLots.slice().sort((a,b)=>(a.block==null?1e12:a.block)-(b.block==null?1e12:b.block)).forEach(l=>{const x=Math.min(l.q,r);l.q-=x;r-=x});const ks=simLots.filter(l=>l.q>1e-9);simLots.length=0;ks.forEach(l=>simLots.push(l))}
+    const hasStock=!!(mat||lots.length),now=Math.max(0,src.libre+src.cal-resQ);
+    const launchIdx=fcA.findIndex(v=>v>0),launch=now<=0&&launchIdx>fi,noFc=launchIdx<0;
+    const gc={};
+    /* mkO: construye un pedido (original o añadido). El mes del pedido = entrega a FINAL de ese mes (30/31). S.mv[key] = mes al que el usuario lo ha movido; S.hid = oculto temporal; S.del = eliminado del plan; S.add = pedidos creados a mano */
+    const mkO=(o,key,extra)=>{
+      const mvK=S.mv[key],mon=mvK||o.month;
+      const [oy,om]=mon.split('-').map(Number),base=DN(oy,om,0),arrDn=Math.max(base,d0);
+      const [oy0,om0]=o.month.split('-').map(Number),arrDn0=Math.max(DN(oy0,om0,0),d0);
+      const [ay,am]=ymd(arrDn);
+      const stt=S.ov[key]||o.status,hid=!!S.hid[key],q0=o.qty,qv=S.qd[key]!=null?S.qd[key]:o.qty;
+      return Object.assign({key,month:mon,orig:o.month,moved:!!mvK&&mvK!==o.month,qty:qv,qty0:q0,qchg:qv!==q0,base:o.status,status:stt,hid,off:stt==='cancel'||hid,late:base<d0,arrDn,arrDn0,bdn:base,mi:(ay-sy)*12+am-sm,added:false,del:false,pn:o.name||null},extra||{});
+    };
+    const orig=(ordBy[c]||[]).map(o=>{const n=(gc[o.month]=(gc[o.month]||0)+1),key=c+'|'+o.month+(n>1?'#'+n:'');return mkO(o,key,{del:!!S.del[key]})});
+    const added=S.add.filter(a=>a.code===c).map(a=>mkO({month:a.month,qty:a.qty,status:a.status},'add|'+a.id,{added:true}));
+    const orders=orig.filter(o=>!o.del).concat(added);
+    const P={code:c,name,prov:!nm,ign,sample,bm,shelf,fc:fcA,cat:sample?'Muestra':(CAT_FIX[c]||desc.cat||''),grp:sample?'Muestras':grpOf(c,name),now,libre:src.libre,cal:src.cal,res:src.res||0,
+      bloq:src.blo+blockedL.reduce((s,l)=>s+l.q,0),hasStock,simLots,blockedL,orders,launch,noFc,launchM:launch?months[launchIdx]:null};
+    P.arrs=orders.filter(o=>!o.off).sort((a,b)=>a.arrDn-b.arrDn);
+    P.resI=simulate(P,[],X);P.resO=simulate(P,P.arrs,X);
+    /* Nombre del producto tal como aparece en el PO Plan (para exportar con los mismos nombres) */
+    P.poName=(ordBy[c]&&ordBy[c][0]&&ordBy[c][0].name)||(descBy[c]&&descBy[c].name)||name;
+    P.moved=orders.some(o=>o.moved);P.hidn=orders.filter(o=>o.hid).length;P.delN=orig.filter(o=>o.del).length;P.addN=added.length;P.delOrders=orig.filter(o=>o.del);P.edN=orders.filter(o=>o.qchg||o.status!==o.base).length;P.chg=P.moved||P.hidn>0||P.delN>0||P.addN>0||P.edN>0;
+    /* Referencia 'antes' = plan original tal como llegó en el PO Plan: mes, cantidad y estado originales */
+    if(P.chg){const a0=orig.filter(o=>o.base!=='cancel').map(o=>Object.assign({},o,{arrDn:o.arrDn0,qty:o.qty0})).sort((a,b)=>a.arrDn-b.arrDn);P.stockO0=simulate(P,a0,X).so}
+    const hz=(dEnd+1-d0)/MD;
+    P.stockI=P.resI.so;P.stockO=P.resO.so;
+    P.covIge=P.stockI==null;P.covI=P.covIge?hz:Math.max(0,(P.stockI-d0)/MD);
+    P.covOge=P.stockO==null;P.covO=P.covOge?hz:Math.max(0,(P.stockO-d0)/MD);
+    if(P.covO<P.covI){P.covO=P.covI;P.covOge=P.covIge}
+    /* Objetivo de seguridad: A ('roll') = móvil mes a mes (próximos safM meses desde i+1; tarjeta = desde el primer mes con demanda); B ('avg') = media de meses con FC>0 × safM */
+    const safN=Math.max(1,S.set.safM||6),safMode=S.set.safMode==='avg'?'avg':'roll';
+    const actFc=fcA.filter(v=>v>0),avgAct=actFc.length?actFc.reduce((s,v)=>s+v,0)/actFc.length:0;
+    const tailAvg=fcA.slice(-6).reduce((s,v)=>s+v,0)/Math.max(1,Math.min(6,fcA.length));
+    const sumWin=(start,n)=>{let s=0;for(let k=0;k<n;k++){const j=start+k;s+=j<fcA.length?fcA[j]:tailAvg}return Math.round(s)};
+    if(safMode==='avg'){const v=Math.round(avgAct*safN);P.target=v;P.targets=months.map(()=>P.noFc?0:v)}
+    else{const s0=launchIdx>=0?Math.max(fi,launchIdx):fi;P.target=P.noFc?0:sumWin(s0,safN);P.targets=months.map((_,i)=>P.noFc?0:sumWin(i+1,safN))}
+    /* Sobrestock por producto: el stock actual cubre más meses de FC que la vida útil restante (shelf life − meses de bloqueo; muestras: shelf life completa). Si sobra stock al final del FC se extrapola con la media de los últimos 6 meses del FC. */
+    P.ovM=Math.max(1,P.shelf-P.bm);
+    {const dd0=ymd(d0)[2];let rem=P.now,cn=0,hit=false;
+      for(let mi=0;mi<months.length;mi++){const mo=months[mi],fr=mi===0?(mo.dim-dd0+1)/mo.dim:1,need=fcA[mi]*fr;
+        if(rem>=need){rem-=need;cn+=fr}else{cn+=fr*rem/need;hit=true;break}}
+      if(!hit&&rem>0){const tl=fcA.slice(-6),av=tl.reduce((s,v)=>s+v,0)/Math.max(1,tl.length);cn=av>0?cn+rem/av:1e9}
+      P.covN=cn;P.over=!P.launch&&!P.noFc&&P.now>0&&cn>=P.ovM}
+    P.atRisk=P.resI.loss;
+    const ref=P.stockI;
+    P.restock=ref!=null?(P.arrs.find(a=>a.arrDn>ref)||(P.stockO==null?P.arrs[0]:null)||null):null;
+    P.nextArr=P.arrs.slice().sort((a,b)=>a.bdn-b.bdn)[0]||null;
+    prods.push(P);
+  });
+  const bmMap={};prods.forEach(p=>{bmMap[p.code]=p.bm});
+  const fh=fefoHist(c=>bmMap[c]==null?6:bmMap[c]);
+  prods.forEach(p=>{p.fefo=p.resO.fefoA||!!fh[p.code];p.fefoTip=[p.resO.fefoA?t('fefoA'):'',fh[p.code]?t('fefoB'):''].filter(Boolean).join(' · ');p.status=calcStatus(p)});
+  if(D.mat&&D.lot){
+    uni.forEach(c=>{const m=matBy[c],l=lotBy[c];if(!m&&!l)return;
+      const mt=m?m.libre+m.cal:0,lt=(l||[]).reduce((s,x)=>s+x.libre+x.cal,0);
+      if(Math.abs(mt-lt)>0.5){const p=prods.find(x=>x.code===c);M.mism.push({code:c,name:p?p.name:c,mt,lt})}});
+  }
+  /* Productos ocultos por el usuario (S.set.hid, por código): salen de M.products y por tanto de TODAS las vistas y cálculos agregados; se guardan en M.hiddenP para poder restaurarlos y para no perder sus pedidos al exportar el PO Plan */
+  const hidS=S.set.hid||{};
+  M.hiddenP=prods.filter(p=>hidS[p.code]);
+  M.products=prods.filter(p=>!hidS[p.code]);M.months=months;M.d0=d0;M.dEnd=dEnd;M.ok=true;M.today=today;
+}
+const RANK={red:0,amber:1,launch:2,green:3,sky:4,ign:5};
+const CANON_CODES=['200387','200388','200389','200384','200334','200495','200940','200835','201406','201026','200833','201178','200417','200412','200422','200426','200430','200434','200441','200442','200496','200498','200494','200751','200581','200583','200773','200774'];
+/* Categoría fijada por código (prevalece sobre el Rx/OTC del plan): CentroVision = OTC; AICYBET y BrimoBrim = Rx */
+const CAT_FIX={'200581':'OTC','200583':'OTC','201406':'Rx','201026':'Rx'};
+/* Grupos de producto (sustituyen a la categoría Rx/OTC en filtros y vistas). Por código de material; si un código no está en la lista, se deduce del nombre; lo demás = Glaucoma. */
+const GRPS=['Esenciales','Glaucoma','Omnitears','Omnimoxa','Retina','Muestras'];
+const GRP_FIX={'200387':'Esenciales','200388':'Esenciales','200389':'Esenciales','200384':'Esenciales','200417':'Omnitears','200412':'Omnitears','200422':'Omnitears','200426':'Omnitears','200430':'Omnitears','200434':'Omnitears','200441':'Omnitears','200442':'Omnitears','200496':'Omnitears','200498':'Omnitears','200494':'Omnitears','200751':'Omnimoxa','200581':'Retina','200583':'Retina','200773':'Retina','200774':'Retina'};
+function grpOf(c,name){
+  const k=String(c).trim();if(GRP_FIX[k])return GRP_FIX[k];
+  const n=norm(name);
+  if(n.includes('cusi'))return 'Esenciales';
+  if(n.includes('omnitears')||n.includes('vit-a-vision')||n.includes('vit a vision')||n.includes('vitavision'))return 'Omnitears';
+  if(n.includes('omnimoxa'))return 'Omnimoxa';
+  if(n.includes('eiyzey')||n.includes('centrovision')||n.includes('centro vision'))return 'Retina';
+  return 'Glaucoma';
+}
+const inGrp=p=>!S.set.fGrp||p.grp===S.set.fGrp;
+function grpBar(){
+  const g=S.set.fGrp,col='#64748b';
+  return `<div class="flex flex-wrap items-center gap-2 mb-3">${GRPS.map(x=>{const n=M.products.filter(p=>p.grp===x).length;if(!n)return '';const on=g===x,lb=x==='Muestras'?t('grp_samples'):x;return `<button data-act="fgrp" data-v="${x}" class="px-3 py-1 rounded-full text-xs font-semibold border transition" style="${on?`background:${col};border-color:${col};color:#fff`:`background:#fff;border-color:${col}66;color:${col}`}">${lb} <span class="opacity-70 font-normal">${n}</span></button>`}).join('')}</div>`;
+}
+const canonIdx=p=>{const i=CANON_CODES.indexOf(String(p.code).trim());return i>=0?i:999};
+function sorted(list,mode){
+  return list.slice().sort((x,y)=>{
+    if(x.ign!==y.ign)return x.ign?1:-1;
+    if(mode==='stock')return y.now-x.now;
+    if(mode==='name')return x.name.localeCompare(y.name);
+    if(mode==='urg'){const r=RANK[x.status]-RANK[y.status];return r||(x.covI-y.covI)}
+    return canonIdx(x)-canonIdx(y);
+  });
+}
+/* ============ view helpers ============ */
+const CHIPC={red:['#fee2e2','#b91c1c'],green:['#dcfce7','#15803d'],amber:['#fef3c7','#b45309'],violet:['#ede9fe','#6d28d9'],grey:['#f1f5f9','#475569']};
+const chip=(txt,c,tip)=>`<span class="px-1.5 py-0.5 rounded-full text-[11px] font-medium" style="background:${CHIPC[c][0]};color:${CHIPC[c][1]}" title="${esc(tip||'')}">${txt}</span>`;
+function covLabel(p){
+  if(p.launch)return '—';
+  let s=(p.covIge?'≥':'')+fm(p.covI);
+  if(p.covO>p.covI+0.05)s+=' › '+(p.covOge?'≥':'')+fm(p.covO);
+  return s+' m';
+}
+function covBar(p){
+  const sc=12,a=Math.min(p.covI,sc)/sc*100,c=p.ign?COL.ign:COL[p.status];
+  const tk=Math.min(100,S.set.safety/sc*100);
+  const lbl=p.launch?'—':(p.covIge?'≥ ':'')+fm(p.covI)+' m';
+  return `<div class="flex items-center gap-2"><div class="w-24 sm:w-28 h-2 rounded-full bg-slate-100 relative overflow-hidden shrink-0"><div class="absolute inset-y-0 left-0" style="width:${p.launch?0:a}%;background:${c}"></div><div class="absolute inset-y-0 w-px bg-slate-700" style="left:${tk}%"></div></div><span class="text-xs text-slate-600 tabular-nums w-12 text-right shrink-0">${lbl}</span></div>`;
+}
+const tagIgn=()=>`<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 shrink-0" title="${esc(t('tip_ign'))}">${t('st_ign')}</span>`;
+const provDot=p=>p.prov?`<span class="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 mr-1 align-middle" title="${esc(t('prov'))}"></span>`:'';
+function tableRow(p){
+  const g=p.ign?'opacity-60':'';
+  const so=p.ign?'—':p.launch?`<span class="text-violet-600 text-xs font-medium">${fmm(p.launchM.y,p.launchM.m)}</span>`:(p.stockI!=null?`<span class="text-red-600 font-semibold tabular-nums" title="${esc(t('tip_iso'))}">${fdY(p.stockI)}</span>`:'—');
+  const na=p.nextArr;
+  const rs1=p.ign||!na?'—':`<span class="inline-flex items-center gap-1.5 tabular-nums" title="${esc(fmt(na.qty)+' '+t('units')+' · '+t(OSK[na.status])+(na.late?' · '+t('tip_late'):''))}"><span class="inline-block w-2 h-2 rounded-full" style="background:${OSC[na.status]}"></span>${fdY(na.bdn)}</span>`;
+  const rs=`<div class="flex items-center justify-between gap-3">${rs1}<button data-act="phide" data-code="${esc(p.code)}" title="${esc(t('hid_btn_tip'))}" class="text-[11px] text-slate-400 hover:text-slate-800 hover:underline">${t('hid_btn')}</button></div>`;
+  const bloCls=p.bloq>0?'text-amber-700 font-medium':'text-slate-400';
+  return `<tr data-act="open" data-code="${esc(p.code)}" class="border-t cursor-pointer hover:bg-slate-50 ${g}"><td class="px-3 py-2"><span class="inline-block w-2.5 h-2.5 rounded-full mr-2" style="background:${p.ign?COL.ign:COL[p.status]}"></span>${provDot(p)}${esc(p.name)} <span class="text-[10px] text-slate-400">${esc(p.code)}</span> ${p.ign?tagIgn():''}</td><td class="px-3 py-2 text-right font-bold tabular-nums">${fmt(p.now)}</td><td class="px-3 py-2 text-right tabular-nums text-slate-600">${fmt(p.libre)}</td><td class="px-3 py-2 text-right tabular-nums text-slate-600">${fmt(p.cal)}</td><td class="px-3 py-2 text-right tabular-nums text-slate-500">${fmt(p.res)}</td><td class="px-3 py-2 text-right tabular-nums ${bloCls}">${fmt(p.bloq)}</td><td class="px-3 py-2">${covBar(p)}</td><td class="px-3 py-2">${so}</td><td class="px-3 py-2">${rs}</td></tr>`;
+}
+function emptyState(){
+  if(M.ok&&!M.products.length&&(M.hiddenP||[]).length)return `<div class="text-center py-24"><div class="text-5xl mb-3">🙈</div><div class="text-xl text-slate-500 font-medium">${t('hid_none')}</div><button data-act="pshowall" class="mt-4 px-4 py-2 rounded-lg bg-slate-900 text-white text-sm">${t('hid_all')}</button></div>`;
+  const key=!S.docs.fc?(TYPES.some(k=>S.docs[k])?'emptyFc':'empty'):!(S.docs.lot||S.docs.mat)?'needStock':'noUniv';
+  return `<div class="text-center py-24"><div class="text-5xl mb-3">📥</div><div class="text-xl text-slate-500 font-medium">${t(key)}</div><button data-act="data" class="mt-4 px-4 py-2 rounded-lg bg-slate-900 text-white text-sm">${t('openData')}</button></div>`;
+}
+const statusPill=p=>{const c=p.ign?COL.ign:COL[p.status],k={red:'st_red',amber:'st_amber',green:'st_green',sky:'st_sky',launch:'st_launch',ign:'st_ign'}[p.status];return `<span class="px-2.5 py-1 rounded-full text-xs font-semibold text-white" style="background:${c}">${t(k)}</span>`};
+function killCharts(){Object.values(CH).forEach(c=>{try{c.destroy()}catch(e){}});CH={}}
+/* ============ RESUMEN ============ */
+function filt(){
+  const st=S.set,q=norm(S.ui.q);
+  return M.products.filter(p=>(st.fSt==='all'||p.status===st.fSt)&&inGrp(p)&&(!q||norm(p.name+' '+p.code).includes(q)));
+}
+function viewRes(){
+  if(!M.ok||!M.products.length)return emptyState();
+  const st=S.set;
+  const list=sorted(filt(),st.sort);
+  const pill=(act,v,label,col,on)=>`<button data-act="${act}" data-v="${v}" class="px-3 py-1 rounded-full text-xs font-semibold border transition" style="${on?`background:${col};border-color:${col};color:#fff`:`background:#fff;border-color:${col}66;color:${col}`}">${label}</button>`;
+  const sp=[['all','st_all','#334155'],['red','st_red',COL.red],['amber','st_amber',COL.amber],['green','st_green','#16a34a'],['sky','st_sky',COL.sky],['launch','st_launch',COL.launch]].map(a=>pill('fst',a[0],t(a[1]),a[2],st.fSt===a[0])).join('');
+  const cp=GRPS.map(g=>{const n=M.products.filter(p=>p.grp===g).length,lb=g==='Muestras'?t('grp_samples'):g;return n?pill('fgrp',g,`${lb} <span class="opacity-70 font-normal">${n}</span>`,'#64748b',st.fGrp===g):''}).join('');
+  const head=`<div class="flex flex-wrap items-center gap-2 mb-3">${sp}<span class="w-px h-5 bg-slate-300 mx-1"></span>${cp}
+  <div class="ml-auto flex flex-wrap items-center gap-2"><input id="q" value="${esc(S.ui.q)}" placeholder="${esc(t('search'))}" class="border rounded-lg px-3 py-1.5 text-sm bg-white w-44">
+  <select data-ch="sort" class="border rounded-lg px-2 py-1.5 text-sm bg-white">${['cat','urg','stock','name'].map(k=>`<option value="${k}" ${st.sort===k?'selected':''}>${t('sort_'+k)}</option>`).join('')}</select>
+   </div></div>`;
+  const body=`<div class="bg-white rounded-xl shadow-sm overflow-x-auto"><table class="w-full text-sm"><thead class="text-xs text-slate-500 text-left border-b bg-slate-50/50"><tr><th class="px-3 py-2.5">${t('c_prod')}</th><th class="px-3 py-2.5 text-right font-semibold">${t('c_now')}</th><th class="px-3 py-2.5 text-right text-slate-600">${t('c_libre')}</th><th class="px-3 py-2.5 text-right text-slate-600">${t('c_cal')}</th><th class="px-3 py-2.5 text-right text-slate-500">${t('c_res')}</th><th class="px-3 py-2.5 text-right text-slate-500">${t('c_blo')}</th><th class="px-3 py-2.5">${t('c_cov')}</th><th class="px-3 py-2.5">${t('c_so')}</th><th class="px-3 py-2.5">${t('c_rest')}</th></tr></thead><tbody>${list.map(tableRow).join('')}</tbody></table></div>`;
+  const n=filt().filter(p=>!p.ign&&!p.launch).length,h=Math.min(1500,Math.max(140,n*24+60));
+  const chart=n?`<div class="bg-white rounded-xl shadow-sm p-3 mt-4"><div class="text-xs font-semibold text-slate-500 mb-2">📊 ${t('covChart')}<span class="ml-4 font-normal text-slate-400"><span class="inline-block w-0.5 h-3 align-middle mr-1" style="background:#0ea5e9"></span>${t('ovMark')}</span></div><div style="position:relative;height:${h}px;max-height:1500px"><canvas id="covC"></canvas></div></div>`:'';
+  const hp=M.hiddenP||[];
+  const hbox=hp.length?`<div class="mb-3 flex flex-wrap items-center gap-2 text-xs"><button data-act="phlist" class="px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 font-medium">${hp.length} ${t('hid_n')} ${S.ui.hl?'▾':'▸'}</button>${S.ui.hl?hp.map(p=>`<span class="inline-flex items-center gap-2 border rounded-full px-2 py-1 bg-white"><span class="font-medium">${esc(p.name)}</span><button data-act="pshow" data-code="${esc(p.code)}" class="text-sky-700 hover:underline">${t('hid_show')}</button></span>`).join('')+`<button data-act="pshowall" class="text-sky-700 hover:underline px-1">${t('hid_all')}</button>`:''}</div>`:'';
+  return head+hbox+body+chart;
+}
+function drawCov(){
+  const cv=el('covC');if(!cv||!window.Chart)return;
+  const arr=filt().filter(p=>!p.ign&&!p.launch).sort((a,b)=>a.covO-b.covO||a.covI-b.covI);
+  covInfo=arr.map(p=>({label:(p.covOge?'≥':'')+fm(p.covO)}));
+  const longest=Math.max(0,...arr.map(a=>a.covO));
+  const mx=Math.max(13,Math.ceil(longest));
+  const plug={id:'covp',afterDatasetsDraw(ch){
+    const {ctx,chartArea:a,scales:{x}}=ch;ctx.save();ctx.lineWidth=1.2;ctx.font='10px sans-serif';
+    [[S.set.safety,'#16a34a']].forEach(([v,c])=>{if(v>x.max)return;const px=x.getPixelForValue(v);ctx.setLineDash([5,4]);ctx.strokeStyle=c;ctx.beginPath();ctx.moveTo(px,a.top);ctx.lineTo(px,a.bottom);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=c;ctx.fillText(v+'m',px+3,a.top+9)});
+    const m0=ch.getDatasetMeta(0);ctx.setLineDash([]);ctx.strokeStyle='#0ea5e9';ctx.lineWidth=2.5;
+    m0.data.forEach((b,i)=>{const v=arr[i]&&arr[i].ovM;if(v==null||v>x.max)return;const px=x.getPixelForValue(v);ctx.beginPath();ctx.moveTo(px,b.y-b.height/2-1);ctx.lineTo(px,b.y+b.height/2+1);ctx.stroke()});
+    const meta=ch.getDatasetMeta(1);ctx.fillStyle='#334155';ctx.textBaseline='middle';ctx.font='11px sans-serif';
+    meta.data.forEach((b,i)=>{if(covInfo[i])ctx.fillText(covInfo[i].label,b.x+4,b.y)});ctx.restore();}};
+  CH.cov=new Chart(cv,{type:'bar',plugins:[plug],data:{labels:arr.map(p=>p.name.length>34?p.name.slice(0,33)+'…':p.name),datasets:[
+    {label:t('covIso'),data:arr.map(p=>+p.covI.toFixed(2)),backgroundColor:arr.map(p=>COL[p.status]),stack:'a',barPercentage:.8},
+    {label:t('covOrd'),data:arr.map(p=>+Math.max(0,p.covO-p.covI).toFixed(2)),backgroundColor:arr.map(p=>COL[p.status]+'55'),stack:'a',barPercentage:.8}]},
+    options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,resizeDelay:150,animation:false,layout:{padding:{right:50}},
+      scales:{x:{stacked:true,min:0,max:mx,ticks:{stepSize:1}},y:{stacked:true,ticks:{autoSkip:false,font:{size:11}}}},plugins:{legend:{display:false}}}});
+}
+/* ============ DETALLE ============ */
+const ordSel=o=>`<select data-ch="ost" data-key="${esc(o.key)}" class="bg-transparent text-xs border-0 outline-none cursor-pointer">${Object.keys(OSK).map(k=>`<option value="${k}" ${o.status===k?'selected':''}>${t(OSK[k])}</option>`).join('')}</select>`;
+function viewDet(){
+  if(!M.ok||!M.products.length)return emptyState();
+  const pl=sorted(M.products,'cat');
+  const p=pl.find(x=>x.code===S.sel)||pl[0];S.sel=p.code;
+  const c=p.ign?COL.ign:COL[p.status],ring=2*Math.PI*26,pct=Math.min(1,p.covI/Math.max(1,S.set.safety));
+  const nx=p.nextArr,tgPct=p.target>0?Math.min(100,Math.max(0,p.now/p.target*100)):100;
+  const ic=(e,v,tip)=>`<div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 text-sm" title="${esc(tip)}"><span>${e}</span><b class="tabular-nums">${fmt(v)}</b></div>`;
+  const tile=(inner)=>`<div class="bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 min-h-[92px]">${inner}</div>`;
+  const hd=`<div class="bg-white rounded-xl shadow-sm p-3 sm:p-4 flex flex-wrap items-center gap-4 border-l-4" style="border-left-color:${c}">
+   <div class="flex items-center gap-1"><button data-act="nav" data-d="-1" title="${esc(t('prev'))}" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200">◀</button>
+   <select data-ch="sel" class="border rounded-lg px-2 py-1.5 text-sm max-w-[260px]">${pl.map(x=>`<option value="${esc(x.code)}" ${x.code===p.code?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
+   <button data-act="nav" data-d="1" title="${esc(t('next'))}" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200">▶</button></div>
+   <div class="min-w-[180px]"><div class="text-lg font-semibold leading-tight">${provDot(p)}${esc(p.name)}</div><div class="text-xs text-slate-400">${esc(p.code)}</div></div>
+   ${statusPill(p)}${p.ign?tagIgn():''}${p.fefo?chip(t('fefo'),'amber',p.fefoTip):''}
+   <div class="flex items-baseline gap-1 ml-auto"><span class="text-4xl font-bold tabular-nums">${fmt(p.now)}</span><span class="text-xs text-slate-400">${t('units')}</span></div>
+   <div class="flex flex-wrap gap-2">${ic('📦',p.libre,t('tip_libre'))}${ic('🧪',p.cal,t('tip_cal'))}${p.res>0?ic('📌',p.res,t('tip_res')):''}${ic('🔒',p.bloq,t('tip_blo'))}${ic('⏳',p.atRisk,t('tip_risk'))}</div></div>`;
+  const t1=tile(`<svg width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="#e2e8f0" stroke-width="7"/><circle cx="32" cy="32" r="26" fill="none" stroke="${c}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(pct*ring).toFixed(1)} ${ring.toFixed(1)}" transform="rotate(-90 32 32)"/></svg>
+    <div><div class="text-[11px] text-slate-400 uppercase">${t('t_cov')}</div><div class="text-2xl font-bold tabular-nums">${p.launch?'—':(p.covIge?'≥':'')+fm(p.covI)}<span class="text-xs text-slate-400 font-normal"> m</span></div><div class="text-xs text-slate-500">${t('covOrd')}: ${(p.covOge?'≥':'')+fm(p.covO)} m</div><div class="text-xs text-sky-600">${t('ovLim')}: ${p.ovM} m</div></div>`);
+  const t2=p.launch?tile(`<div class="text-3xl">🚀</div><div><div class="text-[11px] text-slate-400 uppercase">${t('st_launch')}</div><div class="text-2xl font-bold tabular-nums text-violet-600">${fmm(p.launchM.y,p.launchM.m)}</div></div>`):tile(`<div class="text-3xl">${p.stockI!=null?'⛔':'✅'}</div><div><div class="text-[11px] text-slate-400 uppercase">${t('t_so')}</div><div class="text-2xl font-bold tabular-nums ${p.stockI!=null?'text-red-600':'text-green-600'}">${p.stockI!=null?fdy(p.stockI):'—'}</div><div class="text-xs text-slate-500">${t('covOrd')}: ${p.stockO!=null?fdy(p.stockO):'—'}</div></div>`);
+  const t3=tile(`<div class="text-3xl">↻</div><div><div class="text-[11px] text-slate-400 uppercase">${t('t_next')}</div>${nx?`<div class="text-2xl font-bold tabular-nums">${fdy(nx.bdn)}</div><div class="text-xs text-slate-500 flex items-center gap-1"><span class="inline-block w-2 h-2 rounded-full" style="background:${OSC[nx.status]}"></span>${fmt(nx.qty)} ${t('units')}</div>`:'<div class="text-2xl font-bold text-slate-300">—</div>'}</div>`);
+  const t4=tile(`<div class="w-full"><div class="text-[11px] text-slate-400 uppercase">${t('t_target')}</div><div class="text-2xl font-bold tabular-nums">${fmt(p.target)}<span class="text-xs text-slate-400 font-normal"> ${t('units')}</span></div><div class="h-2 mt-1 rounded-full bg-slate-100 overflow-hidden"><div class="h-full" style="width:${tgPct}%;background:${p.now>=p.target?'#22c55e':'#f59e0b'}"></div></div><div class="text-[11px] text-slate-400 mt-1">${S.set.safM||6} m · ${t(S.set.safMode==='avg'?'saf_avg':'saf_roll')}</div></div>`);
+  const cardW=(title,inner)=>`<div class="bg-white rounded-xl shadow-sm p-3 mt-3"><div class="text-xs font-semibold text-slate-500 mb-2">${title}</div>${inner}</div>`;
+  const chartBox=id=>`<div style="position:relative;height:300px;max-height:300px"><canvas id="${id}"></canvas></div>`;
+  return hd+`<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-3">${t1}${t2}${t3}${t4}</div>`
+   +cardW('📈 '+t('evo')+((p.resO.eom.some(v=>v<-0.5)||p.resI.eom.some(v=>v<-0.5))?` <span class="ml-2 font-normal text-red-500">${t('evo_neg')}</span>`:''),chartBox('evoC'))+cardW('🧱 '+t('lotsChart'),chartBox('lotC'))
+   +cardW('🗓️ '+t('eomRow'),monthGrid(p))+cardW('🏷️ '+t('lotsT'),lotsTimeline(p))
+    +cardW('▲ '+t('ordersT'),`<div class="flex flex-wrap gap-2">${p.orders.length?p.orders.slice().sort((a,b)=>a.month<b.month?-1:1).map(o=>`<div class="flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs ${o.off?'line-through opacity-60':''}" style="border-color:${OSC[o.status]};background:${OSC[o.status]}18" title="${esc(o.late?t('tip_late'):'')}"><span style="color:${OSC[o.status]}">▲</span> ${fmk(o.month)} · <b>${fmt(o.qty)}</b>${o.late?' ⏱':''} ${ordSel(o)}</div>`).join(''):'<span class="text-slate-300">—</span>'}</div>`);
+}
+function monthGrid(p){
+  const res=p.resO,hdr=M.months.map(m=>`<th class="px-2 py-1 text-xs font-semibold text-slate-500">${fmm(m.y,m.m)}</th>`).join('');
+  const po=M.months.map((m,i)=>{const os=p.orders.filter(o=>o.mi===i&&!o.off);return `<td class="px-2 py-1 text-center text-[11px] font-semibold">${os.map(o=>`<div style="color:${OSC[o.status]}" title="${esc(t(OSK[o.status]))}">▲ ${fmt(o.qty)}</div>`).join('')}</td>`}).join('');
+  const fc=p.fc.map(v=>`<td class="px-2 py-1 text-right text-xs text-slate-500 tabular-nums">${fmt(v)}</td>`).join('');
+  const st=res.eom.map(v=>`<td class="px-2 py-1 text-right text-xs font-semibold tabular-nums" style="${v<0?'background:#FCAAAA':''}">${fmt(v)}</td>`).join('');
+  const lab=s=>`<td class="px-2 py-1 text-xs text-slate-500 sticky-l whitespace-nowrap">${s}</td>`;
+  /* Fila de caducidad: unidades de cada lote que se bloquean sin consumirse (FEFO + Forecast), en el mes de su fecha de bloqueo */
+  let hasX=false;
+  const xr=M.months.map((m,i)=>{const lx=p.ign||p.launch?[]:res.all.filter(l=>l.lost>0.5&&l.lostMi===i),q=lx.reduce((s,l)=>s+l.lost,0);if(q>0.5)hasX=true;return `<td class="px-2 py-1 text-right text-xs font-bold tabular-nums" style="color:#9a3412">${q>0.5?`<span title="${esc(lx.map(l=>l.id+': '+fmt(l.lost)+' '+t('units')+' · '+t('tip_blocked')+' '+fdY(l.block0)).join('\n'))}">▼ ${fmt(q)}</span>`:''}</td>`}).join('');
+  const xrow=hasX?`<tr class="border-t">${lab('<span style="color:#9a3412">▼ '+t('evoExp')+'</span>')}${xr}</tr>`:'';
+  return `<div class="overflow-x-auto"><table class="plan border-collapse w-full"><thead><tr><th class="sticky-l"></th>${hdr}</tr></thead><tbody><tr>${lab('▲ '+t('poRow'))}${po}</tr><tr class="border-t">${lab(t('fcRow'))}${fc}</tr>${xrow}<tr class="border-t">${lab(t('eomRow'))}${st}</tr></tbody></table></div>`;
+}
+function lotsTimeline(p){
+  const rows=p.resO.all.map(l=>({id:l.id,q:l.q,exp:l.exp0,block:l.block0,arr:l.arr,depl:l.depl,lost:l.lost,po:l.po,blocked:false}));
+  p.blockedL.forEach(l=>rows.push({id:l.id,q:l.q,exp:l.exp,block:l.block,arr:M.d0,depl:null,lost:0,po:false,blocked:true}));
+  rows.sort((a,b)=>(a.exp==null?1e12:a.exp)-(b.exp==null?1e12:b.exp));
+  if(!rows.length)return '<span class="text-slate-300">—</span>';
+  const far=M.dEnd-M.d0;let sc=30;
+  rows.forEach(r=>{if(r.blocked)return;const b=r.block==null?far:r.block-M.d0;sc=Math.max(sc,Math.min(b,far+400))});
+  return rows.map(r=>{
+    const left=r.blocked?0:Math.max(0,r.arr-M.d0)/sc*100;
+    const end=r.blocked?M.d0:Math.min(r.block==null?M.d0+sc:r.block,M.d0+sc);
+    const w=r.blocked?100:Math.max(1,(end-Math.max(r.arr,M.d0))/sc*100);
+    const days=r.block==null?9999:r.block-M.d0,col=r.blocked?'#94a3b8':days<60?'#ef4444':days<120?'#f59e0b':'#22c55e';
+    const mark=r.depl!=null?`<span class="absolute top-0 h-5 w-1 bg-slate-900 rounded" style="left:${Math.min(100,Math.max(0,(r.depl-M.d0)/sc*100))}%" title="${esc(fdy(r.depl))}"></span>`:'';
+    const lost=r.lost>0?`<span class="absolute right-1 top-0 text-[11px] text-white leading-5">⏳ ${fmt(r.lost)}</span>`:'';
+    return `<div class="flex items-center gap-3 mb-1.5"><div class="w-44 shrink-0 text-xs"><b>${esc(r.id)}</b>${r.po?' ▲':''}<span class="text-slate-500"> · ${fmt(r.q)} · ${r.exp!=null?fdy(r.exp):'—'}</span></div>
+    <div class="relative h-5 bg-slate-100 rounded flex-1"><div class="absolute top-0 h-5 rounded overflow-hidden" style="left:${left}%;width:${r.blocked?100:Math.min(w,100-left)}%;background:${col};opacity:${r.blocked?.5:1}" title="${esc(r.block!=null?fdy(r.block):'')}">${r.blocked?`<span class="text-[11px] text-white pl-1">🔒 ${esc(t('tip_blocked'))}</span>`:''}${lost}</div>${r.blocked?'':mark}</div></div>`;
+  }).join('');
+}
+const PAL=['#2563eb','#7c3aed','#0891b2','#db2777','#65a30d','#ea580c','#0d9488','#9333ea','#ca8a04','#4f46e5'];
+function drawDet(){
+  const p=M.products.find(x=>x.code===S.sel);if(!p||!window.Chart)return;
+  const labs=M.months.map(m=>fmm(m.y,m.m)),n=labs.length,res=p.resO;
+  const poQ=M.months.map((_,i)=>p.orders.filter(o=>o.mi===i&&!o.off).reduce((s,o)=>s+o.qty,0));
+  const poC=M.months.map((_,i)=>{const os=p.orders.filter(o=>o.mi===i&&!o.off).sort((a,b)=>b.qty-a.qty);return os.length?OSC[os[0].status]:'#22c55e'});
+  /* Eje Y cortado en 0: los valores negativos (déficit) no se dibujan en el área del gráfico, sino en una franja bajo el eje X */
+  const cl=a=>a.map(v=>Math.max(0,v));
+  const negO=res.eom.map(v=>v<-0.5?v:null),negI=p.resI.eom.map(v=>v<-0.5?v:null);
+  const showO=negO.some(v=>v!=null),showI=negI.some((v,i)=>v!=null&&(negO[i]==null||Math.abs(v-negO[i])>0.5));
+  const pad=(showO?13:0)+(showI?13:0)+(showO||showI?6:0);
+  const xs=res.defM.map(f=>f?0:null),xsReal=res.defM.map((f,i)=>f?Math.min(res.eom[i],0):null);
+  const yTick={callback:v=>fmt(v)};
+  const negP={id:'negs',afterDraw(ch){
+    if(!pad)return;const {ctx,chartArea:a,scales:{x}}=ch,y0=ch.height-pad;
+    ctx.save();ctx.strokeStyle='#fca5a5';ctx.lineWidth=1;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(a.left,y0);ctx.lineTo(a.right,y0);ctx.stroke();ctx.setLineDash([]);
+    ctx.font='bold 10px sans-serif';ctx.textBaseline='middle';let r=0;
+    [[showO,negO,'#2563eb'],[showI,negI,'#d97706']].forEach(([on,arr,col])=>{if(!on)return;const y=y0+9+r*13;ctx.fillStyle=col;ctx.textAlign='right';ctx.fillText('<0',a.left-4,y);ctx.textAlign='center';arr.forEach((v,i)=>{if(v!=null)ctx.fillText(fmt(v),x.getPixelForValue(i),y)});r++});
+    ctx.restore()}};
+  /* Caducidad: triángulo ▼ en el mes del bloqueo, a la altura del stock justo antes de perder las unidades que no se habrán consumido */
+  const exL=res.lossM.map(v=>p.ign||p.launch||!(v>0.5)?null:v),exD=exL.map((v,i)=>v==null?null:Math.max(0,res.eom[i])+v);
+  const expP={id:'expl',afterDatasetsDraw(ch){const k=ch.data.datasets.findIndex(d=>d.exp);if(k<0)return;const {ctx}=ch,m=ch.getDatasetMeta(k),r=ch.data.datasets[k].real;ctx.save();ctx.font='bold 10px sans-serif';ctx.fillStyle='#9a3412';ctx.textAlign='center';ctx.textBaseline='bottom';m.data.forEach((pt,i)=>{if(pt&&r[i]!=null&&!pt.skip)ctx.fillText('−'+fmt(r[i]),pt.x,pt.y-9)});ctx.restore()}};
+  const ev=el('evoC');
+  if(ev)CH.evo=new Chart(ev,{type:'bar',plugins:[negP,expP],data:{labels:labs,datasets:[
+    {type:'bar',label:t('fcRow'),data:p.fc,backgroundColor:'#e2e8f0',order:4},
+    {type:'bar',label:t('poRow'),data:poQ,backgroundColor:poC,order:4},
+    {type:'line',label:t('covOrd'),data:cl(res.eom),real:res.eom,borderColor:'#2563eb',backgroundColor:'#2563eb',tension:.2,pointRadius:3,order:2},
+    {type:'line',label:t('covIso'),data:cl(p.resI.eom),real:p.resI.eom,borderColor:'#f59e0b',borderDash:[6,4],pointRadius:0,order:3},
+    {type:'line',label:t('target'),data:p.targets||new Array(n).fill(p.target),borderColor:'#16a34a',borderDash:[2,3],borderWidth:1.5,pointRadius:0,order:3},
+    {type:'line',label:'✕ '+t('t_so'),data:xs,real:xsReal,showLine:false,pointStyle:'crossRot',pointRadius:9,pointBorderWidth:3,borderColor:'#dc2626',pointBorderColor:'#dc2626',order:1},
+    {type:'line',label:'▼ '+t('evoExp'),data:exD,real:exL,exp:true,showLine:false,pointStyle:'triangle',pointRotation:180,pointRadius:7,pointBackgroundColor:'#9a3412',borderColor:'#9a3412',order:1}]},
+    options:{responsive:true,maintainAspectRatio:false,resizeDelay:150,animation:false,layout:{padding:{bottom:pad}},interaction:{mode:'index',intersect:false},scales:{y:{min:0,ticks:yTick},x:{grid:{display:false}}},plugins:{legend:{position:'top',labels:{boxWidth:10,font:{size:11}}},tooltip:{callbacks:{label:c=>{const r=c.dataset.real,v=r?r[c.dataIndex]:c.parsed.y;return c.dataset.label+': '+fmt(v)}}}}}});
+  const lc=el('lotC');
+  if(lc){
+    const ds=res.all.map((l,i)=>({label:(l.po?'▲ ':'')+l.id,data:M.months.map((_,mi)=>{const s=res.snap[mi];return s?Math.max(0,s[l.idx]||0):0}),backgroundColor:PAL[i%PAL.length]+(l.po?'88':'ff'),borderColor:PAL[i%PAL.length],borderWidth:l.po?2:0,stack:'s'}));
+    ds.push({label:t('loss'),data:res.lossM,backgroundColor:'#dc2626',stack:'s'});
+    CH.lot=new Chart(lc,{type:'bar',data:{labels:labs,datasets:ds},options:{responsive:true,maintainAspectRatio:false,resizeDelay:150,animation:false,scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,ticks:yTick}},plugins:{legend:{position:'bottom',display:ds.length<=14,labels:{boxWidth:10,font:{size:11}}},tooltip:{callbacks:{label:c=>c.dataset.label+': '+fmt(c.parsed.y)}}}}});
+  }
+}
+/* ============ PLANNING ============ */
+/* ============ PLANNING (calendario mensual de pedidos) ============ */
+function allOrders(){const a=[];M.products.forEach(p=>p.orders.forEach(o=>a.push({p,o})));return a}
+function calCols(){const [sy,sm]=ymd(M.d0);let mx=M.months.length-1;M.products.forEach(p=>p.orders.forEach(o=>{if(o.mi>mx)mx=o.mi}));return {n:mx+1,sy,sm}}
+const colYM=(C,i)=>{const s=C.sm+i;return [C.sy+Math.floor(s/12),((s%12)+12)%12]};
+function moveOrder(key,toMi){
+  const f=allOrders().find(x=>x.o.key===key);if(!f)return;
+  const C=calCols();toMi=Math.max(0,Math.min(C.n-1,toMi));if(toMi===f.o.mi)return;
+  const [y,m]=colYM(C,toMi),tk=mk(y,m);
+  if(tk===f.o.orig)delete S.mv[key];else S.mv[key]=tk;
+  dbSet('mv',S.mv);rebuild();
+}
+function planChip(o,p,i,n){
+  /* Pieza compacta: ● estado · cantidad · 👁 · ✕. Mover = arrastrar a otro mes. Insignia ↺ (arriba izq.) = cambiado respecto al original (clic = restaurar); ⏱ = fecha ya pasada */
+  const c=OSC[o.status],canc=o.status==='cancel',hid=o.hid,dim=canc||hid,chg=o.moved||o.qchg||o.status!==o.base;
+  const bc=o.added?'#3b82f6':(chg?'#f97316':c);
+  const tip=[fmt(o.qty)+' '+t('units'),o.qchg?t('pl_qty0')+' '+fmt(o.qty0):'',t(OSK[o.status]),t('pl_date')+' '+fdY(o.bdn),o.added?t('pl_addtag'):'',o.moved?t('pl_from')+' '+fmk(o.orig):'',o.late?t('tip_late'):'',hid?t('pl_hid1'):''].filter(Boolean).join(' · ');
+  const eye=`<button data-act="ohid" data-key="${esc(o.key)}" title="${esc(hid?t('pl_show'):t('pl_hide'))}" class="w-4 h-5 shrink-0 leading-none text-[11px] ${hid?'text-slate-900 font-bold':'text-slate-400 hover:text-slate-900'}">${hid?'⊘':'👁'}</button>`;
+  const del=`<button data-act="odel" data-key="${esc(o.key)}" title="${esc(t('pl_del'))}" class="w-4 h-5 shrink-0 leading-none text-[11px] text-slate-300 hover:text-red-600">✕</button>`;
+  /* Estado: punto de color con un <select> transparente encima (clic = lista de estados) */
+  const sel=`<span class="relative inline-block w-3.5 h-5 shrink-0" title="${esc(t('pl_stedit')+': '+t(OSK[o.status]))}"><span class="absolute inset-0 flex items-center justify-center text-[12px] leading-none pointer-events-none" style="color:${c}">●</span><select data-ch="ost" data-key="${esc(o.key)}" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">${Object.keys(OSK).map(k=>`<option value="${k}" ${o.status===k?'selected':''}>${t(OSK[k])}</option>`).join('')}</select></span>`;
+  const qin=`<input type="number" min="1" step="1" value="${Math.round(o.qty)}" data-ch="oqty" data-key="${esc(o.key)}" title="${esc(t('pl_edit_q')+(o.qchg?' ('+t('pl_qty0')+' '+fmt(o.qty0)+')':''))}" class="flex-1 min-w-0 w-0 h-5 px-0 text-center text-[12px] font-semibold tabular-nums bg-transparent border-0 rounded focus:bg-white focus:outline focus:outline-1 focus:outline-sky-400 ${o.qchg?'text-orange-700':''} ${dim?'line-through':''}">`;
+  const orig=[o.moved?fmk(o.orig):'',o.qchg?fmt(o.qty0)+' '+t('units'):'',o.status!==o.base?t(OSK[o.base]):''].filter(Boolean).join(' · ');
+  const badge=chg&&!o.added?`<button data-act="orst" data-key="${esc(o.key)}" title="${esc(t('pl_restore')+': '+orig)}" class="absolute -top-1.5 -left-1 w-3.5 h-3.5 rounded-full bg-white border border-orange-400 text-orange-600 text-[9px] leading-none flex items-center justify-center hover:bg-orange-50">↺</button>`:'';
+  const late=o.late?`<span class="absolute -top-1.5 -right-1 text-[9px] leading-none" title="${esc(t('tip_late'))}">⏱</span>`:'';
+  return `<div draggable="true" data-ord="${esc(o.key)}" data-code="${esc(p.code)}" class="relative flex items-center gap-0.5 rounded-md border-2 px-0.5 mb-1 cursor-grab select-none ${dim?'opacity-50':''}" style="border-color:${bc};border-style:${hid?'dashed':'solid'};background:${hid?'transparent':c+'1a'}" title="${esc(tip)}">${sel}${qin}${eye}${del}${badge}${late}</div>`;
+}
+function viewPlan(){if(!M.ok||!M.products.length)return emptyState();return grpBar()+viewPlan0()}
+function viewPlan0(){
+  if(!M.ok||!M.products.length)return emptyState();
+  const C=calCols(),[ty,tm]=ymd(M.today),ti=(ty-C.sy)*12+tm-C.sm,all=allOrders(),nMov=all.filter(x=>x.o.moved).length,nHid=all.filter(x=>x.o.hid).length,nAdd=all.filter(x=>x.o.added).length,nEd=all.filter(x=>x.o.qchg||x.o.status!==x.o.base).length,dels=[];
+  M.products.forEach(p=>(p.delOrders||[]).forEach(o=>dels.push({p,o})));const nDel=dels.length;
+  const leg=Object.keys(OSK).map(k=>`<span class="inline-flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${OSC[k]}"></span>${t(OSK[k])}</span>`).join('')+`<span class="inline-flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm" style="background:#fecaca"></span>${t('pl_gap')}</span>`;
+  const trashBtn=nDel?`<button data-act="trash" class="px-2 py-0.5 rounded-full bg-red-100 text-red-700 font-medium">🗑 ${nDel} ${t('pl_deleted')} ${S.ui.trash?'▾':'▸'}</button>`:'';
+  const trash=S.ui.trash&&nDel?`<div class="mb-3 bg-white rounded-xl shadow-sm p-2 text-xs flex flex-wrap gap-2">${dels.map(x=>`<span class="inline-flex items-center gap-2 border rounded-full px-2 py-1"><span class="font-medium">${esc(x.p.name)}</span><span class="text-slate-500">${fmk(x.o.month)} · ${fmt(x.o.qty)}</span><button data-act="oundel" data-key="${esc(x.o.key)}" class="text-sky-700 hover:underline">${t('pl_restore')}</button></span>`).join('')}</div>`:'';
+  const bar=`<div class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3 text-xs text-slate-600">${leg}<span class="text-slate-400">${t('pl_hint')}</span><div class="ml-auto flex items-center gap-2">${nMov?`<span class="px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 font-medium">↔ ${nMov} ${t('pl_moved')}</span>`:''}${nEd?`<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">✎ ${nEd} ${t('pl_edited')}</span>`:''}${nAdd?`<span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 font-medium">+ ${nAdd} ${t('pl_added')}</span>`:''}${trashBtn}${nHid?`<span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-medium">⊘ ${nHid} ${t('pl_hidden')}</span>`:''}${nMov||nHid||nAdd||nDel||nEd?`<button data-act="orstall" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-medium">${t('pl_reset')}</button>`:''}<button data-act="pomexp" title="${esc(t('pl_expm_tip'))}" class="px-3 py-1.5 rounded-lg bg-sky-600 text-white font-medium">⬇ ${t('pl_expm')} (${fmm(ty,tm)})</button><button data-act="poexp" title="${esc(t('pl_export_tip'))}" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-medium">⬇ ${t('pl_export')}</button></div></div>`+trash;
+  let th='';for(let i=0;i<C.n;i++){const [y,m]=colYM(C,i);th+=`<th class="px-1 py-1.5 text-xs font-semibold text-slate-500 min-w-[124px]" style="${i===ti?'background:#e0f2fe !important':''}">${fmm(y,m)}</th>`}
+  const rows=sorted(M.products.filter(inGrp),'cat').map(p=>{
+    const ig=p.ign,res=p.resO;
+    let cells='';
+    for(let i=0;i<C.n;i++){
+      const os=p.orders.filter(o=>o.mi===i).sort((a,b)=>b.qty-a.qty);
+      const def=!ig&&!p.launch&&i<M.months.length&&res.defM[i];
+      cells+=`<td data-cell="1" data-code="${esc(p.code)}" data-i="${i}" class="group align-top px-1 py-1 border-l border-slate-100 ${i===ti?'border-x-2 border-sky-300':''}" style="${def?'background:#fee2e2':''}">${os.map(o=>planChip(o,p,i,C.n)).join('')}<button data-act="oadd" data-code="${esc(p.code)}" data-i="${i}" title="${esc(t('pl_add'))}" class="block w-full text-center text-sm leading-4 text-slate-300 opacity-40 group-hover:opacity-100 hover:text-sky-600">+</button></td>`;
+    }
+    const so0=p.chg&&!ig&&!p.launch&&((p.stockO==null)!==(p.stockO0==null)||(p.stockO!=null&&Math.abs(p.stockO-p.stockO0)>=1));
+    let delta='';
+    if(so0){const both=p.stockO!=null&&p.stockO0!=null,dd=both?Math.round(p.stockO-p.stockO0):0;delta=`<div class="text-[10px] text-slate-400">${t('pl_before')}: ${p.stockO0!=null?fdY(p.stockO0):t('noSo')}${both?` <b class="${dd>0?'text-green-600':'text-red-600'}">${dd>0?'+':''}${dd} d</b>`:''}</div>`}
+    const soTxt=ig||p.launch?'—':p.stockO!=null?`<span class="text-red-600 font-medium">${fdY(p.stockO)}</span>`:`<span class="text-green-700">${t('noSo')}</span>`;
+    const act=p.orders.filter(o=>!o.off),tq=act.reduce((s,o)=>s+o.qty,0);
+    return `<tr class="border-t ${ig?'opacity-60':''}"><td class="sticky-l px-2 py-1.5 text-xs font-medium border-r max-w-[240px] truncate align-top" title="${esc(p.name)}"><a data-act="open" data-code="${esc(p.code)}" class="cursor-pointer hover:underline">${provDot(p)}${esc(p.name)}</a>${ig?' '+tagIgn():''}</td><td class="px-2 py-1.5 text-right font-bold tabular-nums text-xs align-top">${fmt(p.now)}</td>${cells}<td class="px-2 py-1.5 text-xs align-top">${soTxt}${delta}</td><td class="sticky-r px-3 py-1.5 text-right font-bold tabular-nums text-xs align-top" title="${act.length} ${t('pl_orders')}">${fmt(tq)}</td></tr>`;
+  }).join('');
+  let ft='',gq=0,gc=0;for(let i=0;i<C.n;i++){let q=0,c=0;all.forEach(x=>{if(!inGrp(x.p)||x.p.ign||x.o.off||x.o.mi!==i)return;q+=x.o.qty;c++});gq+=q;gc+=c;ft+=`<td class="px-1 py-1 text-xs text-center tabular-nums text-slate-600">${c?`<div class="font-semibold">${fmt(q)}</div><div class="text-[10px] text-slate-400 font-normal">${c} ${t('pl_orders')}</div>`:'—'}</td>`}
+  return bar+`<div id="calwrap" class="bg-white rounded-xl shadow-sm overflow-auto" style="max-height:calc(100vh - 170px)"><table class="plan border-collapse w-full"><thead><tr><th class="sticky-l px-2 py-1.5 text-xs text-left text-slate-500">${t('c_prod')}</th><th class="px-2 py-1.5 text-xs text-slate-500">${t('c_today')}</th>${th}<th class="px-2 py-1.5 text-xs text-slate-500">${t('pl_so')}</th><th class="sticky-r px-3 py-1.5 text-xs text-slate-500">${t('pl_totcol')}</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td class="sticky-l px-2 py-1.5 text-xs font-semibold text-slate-500">${t('pl_total')}</td><td></td>${ft}<td></td><td class="sticky-r px-3 py-1 text-xs text-right tabular-nums text-slate-700"><div class="font-bold">${fmt(gq)}</div><div class="text-[10px] text-slate-400 font-normal">${gc} ${t('pl_orders')}</div></td></tr></tfoot></table></div>`;
+}
+/* ============ EVOLUCIÓN STOCK (antiguo Planning) ============ */
+function viewEvo(){if(!M.ok||!M.products.length)return emptyState();return grpBar()+viewEvo0()}
+function viewEvo0(){
+  if(!M.ok||!M.products.length)return emptyState();
+  const iso=S.set.pIso,fcr=S.set.pFc,[ty,tm]=ymd(M.today),ti=M.months.findIndex(m=>m.k===mk(ty,tm));
+  const tg=(act,v,on,l)=>`<button data-act="${act}" data-v="${v}" class="px-3 py-1.5 text-sm ${on?'bg-slate-900 text-white':''}">${l}</button>`;
+  const bar=`<div class="flex flex-wrap items-center gap-3 mb-3"><div class="flex rounded-lg overflow-hidden border bg-white">${tg('pfc',0,!fcr,t('plan_stock'))}${tg('pfc',1,fcr,t('plan_fc'))}</div><div class="flex rounded-lg overflow-hidden border bg-white">${tg('piso',0,!iso,t('plan_ord'))}${tg('piso',1,iso,t('plan_iso'))}</div><div class="flex items-center gap-4 text-xs text-slate-600"><span><b class="text-green-600">▲</b> ${t('evo_leg_in')}</span><span><b style="color:#9a3412">▼</b> ${t('evo_leg_exp')}</span></div></div>`;
+  const th=M.months.map((m,i)=>`<th class="px-2 py-1.5 text-xs font-semibold text-slate-500 ${i===ti?'bg-sky-100':''}" style="${i===ti?'background:#e0f2fe !important':''}">${fmm(m.y,m.m)}</th>`).join('');
+  const rows=sorted(M.products.filter(inGrp),'cat').map(p=>{
+    const res=iso?p.resI:p.resO,so=iso?p.stockI:p.stockO,cov=iso?p.covI:p.covO,ge=iso?p.covIge:p.covOge;
+    const ig=p.ign;
+    const cells=res.eom.map((v,i)=>{
+      const tg=(p.targets&&p.targets[i]!=null)?p.targets[i]:p.target;
+      let bg=v<0||res.defM[i]?'#FCAAAA':v<tg?'#FDE68A':'#D1FAE5';
+      if(p.launch&&p.launchM&&i<M.months.findIndex(m=>m.k===p.launchM.y+'-'+p2(p.launchM.m+1)))bg='#EDE9FE';
+      if(ig)bg='#f1f5f9';
+      const os=iso?[]:p.orders.filter(o=>o.mi===i&&!o.off);
+      const mkr=os.map(o=>`<div class="text-[10px] font-bold leading-none" style="color:${OSC[o.status]}">▲ ${fmt(o.qty)}</div>`).join('');
+      /* Caducidad: unidades de cada lote que se bloquean sin haberse consumido según FEFO + Forecast (lote.lost, en el mes de su fecha de bloqueo) */
+      const lx=ig||p.launch?[]:res.all.filter(l=>l.lost>0.5&&l.lostMi===i),lq=lx.reduce((s,l)=>s+l.lost,0);
+      const mkx=lq>0.5?`<div class="text-[10px] font-bold leading-none mt-0.5" style="color:#9a3412" title="${esc(lx.map(l=>l.id+': '+fmt(l.lost)+' '+t('units')+' · '+t('tip_blocked')+' '+fdY(l.block0)).join('\n'))}">▼ ${fmt(lq)}</div>`:'';
+      return `<td class="px-2 py-1 text-right tabular-nums text-xs ${ig?'text-slate-400':''} ${i===ti?'border-x-2 border-sky-400':''}" style="background:${bg}">${mkr}${mkx}${fmt(v)}</td>`;
+    }).join('');
+    const fcc=p.fc.map((v,i)=>`<td class="px-2 py-0.5 text-right tabular-nums text-[11px] text-slate-400 ${i===ti?'border-x-2 border-sky-400':''}">${fmt(v)}</td>`).join('');
+    const nm=`<td class="sticky-l px-2 py-1 text-xs font-medium border-r max-w-[240px] truncate ${ig?'text-slate-400':''}" ${fcr?'rowspan="2"':''} title="${esc(p.name)}"><a data-act="open" data-code="${esc(p.code)}" class="cursor-pointer hover:underline">${provDot(p)}${esc(p.name)}</a>${ig?' '+tagIgn():''}</td>`;
+    const tail=`<td class="px-2 py-1 text-xs ${ig?'text-slate-400':''}" ${fcr?'rowspan="2"':''}>${ig||p.launch?'—':so!=null?`<span class="text-red-600 font-medium">${fdy(so)}</span>`:`<span class="text-green-700">${t('noSo')}</span>`}</td><td class="px-2 py-1 text-xs ${ig?'text-slate-400':''}" ${fcr?'rowspan="2"':''}>${p.launch?'—':(ge?'≥ '+fmm(M.months[M.months.length-1].y,M.months[M.months.length-1].m):(()=>{const [yy,mm]=ymd(M.d0+cov*MD);return fmm(yy,mm)})())}</td>`;
+    const now=`<td class="px-2 py-1 text-right font-bold tabular-nums text-xs ${ig?'text-slate-400':''}" ${fcr?'rowspan="2"':''}>${fmt(p.now)}</td>`;
+    const trCls=ig?'opacity-70':'';
+    return fcr?`<tr class="border-t ${trCls}">${nm}${now}${fcc}${tail}</tr><tr class="${trCls}">${cells}</tr>`:`<tr class="border-t ${trCls}">${nm}${now}${cells}${tail}</tr>`;
+  }).join('');
+  return bar+`<div class="bg-white rounded-xl shadow-sm overflow-auto" style="max-height:calc(100vh - 170px)"><table class="plan border-collapse w-full"><thead><tr><th class="sticky-l px-2 py-1.5 text-xs text-left text-slate-500">${t('c_prod')}</th><th class="px-2 py-1.5 text-xs text-slate-500">${t('c_today')}</th>${th}<th class="px-2 py-1.5 text-xs text-slate-500">${t('c_so')}</th><th class="px-2 py-1.5 text-xs text-slate-500">${t('c_covto')}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+/* ============ DATA MANAGER ============ */
+function dmCard(ty){
+  const d=S.docs[ty],isSt=ty==='mat'||ty==='lot';
+  return `<div class="border rounded-lg p-2 bg-white" data-drop="${ty}">
+   <div class="flex items-center justify-between"><b class="text-sm">${d?'<span class="text-green-500">●</span>':'<span class="text-slate-300">●</span>'} ${t('dm_'+ty)}</b>${d?`<button data-act="rm" data-type="${ty}" class="text-slate-400 hover:text-red-500 text-sm" title="${esc(t('dm_rm'))}">✕</button>`:''}</div>
+   <label class="mt-1 block text-xs text-slate-500 border border-dashed rounded px-2 py-2 text-center cursor-pointer hover:bg-slate-50">${t('dm_drop')}<input type="file" class="hidden" data-file="${ty}" accept=".xls,.xlsx,.xlsm,.html,.htm"></label>
+   ${d?`<div class="mt-1 flex items-center justify-between text-xs text-slate-600 gap-2"><span>${fdt(d.loaded)}</span><span title="${esc(d.name)}">${d.n} ${t('dm_rows')}</span></div>`:''}
+   ${isSt&&d?`<label class="mt-1 flex items-center justify-between text-xs text-slate-500">${t('dm_date')}<input type="date" data-ch="sdate" data-type="${ty}" value="${esc(d.date)}" class="border rounded px-1 py-0.5 text-xs"></label>`:''}</div>`;
+}
+function renderDrawer(){
+  const dr=el('drawer');el('ov').hidden=!S.ui.drawer;dr.hidden=!S.ui.drawer;if(!S.ui.drawer)return;
+  const opts=sorted(M.products,'cat').map(p=>`<option value="${esc(p.code)}">${esc(p.name)}</option>`).join('');
+  const chOr=(on,act,txt)=>`<button data-act="${act}" class="px-2.5 py-1 rounded-full text-xs font-medium bg-orange-100 text-orange-700 border border-orange-300">${on?'▾':'▸'} ${txt}</button>`;
+  let chips='';
+  if(M.unlinked.length&&M.products.length){
+    chips+=chOr(S.ui.chipU,'chipU',`⚠ ${M.unlinked.length} ${t('dm_unlinked')}`);
+    if(S.ui.chipU)chips+=`<div class="w-full mt-1 space-y-1">${M.unlinked.map(u=>`<div class="flex items-center gap-2 text-xs"><span class="flex-1 truncate" title="${esc(u.name)}">${esc(u.name)}</span><select data-ch="link" data-k="${esc(u.k)}" class="border rounded px-1 py-0.5 text-xs max-w-[170px]"><option value="">${t('dm_link')}</option>${opts}</select></div>`).join('')}</div>`;
+  }
+  if(M.mism.length){
+    chips+=chOr(S.ui.chipM,'chipM',`≠ ${M.mism.length} ${t('dm_mismatch')}`);
+    if(S.ui.chipM)chips+=`<div class="w-full mt-1 text-xs space-y-0.5">${M.mism.map(m=>`<div class="flex justify-between gap-2"><span class="truncate">${esc(m.name)}</span><span class="tabular-nums whitespace-nowrap">${t('mat_tot')} ${fmt(m.mt)} · ${t('lot_tot')} ${fmt(m.lt)}</span></div>`).join('')}</div>`;
+  }
+  dr.innerHTML=`<div class="p-4"><div class="flex items-center justify-between mb-3"><h2 class="text-lg font-semibold">🗂️ ${t('data')}</h2><button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100" title="${esc(t('dm_close'))}">✕</button></div>
+  ${DB.ok?'':`<div class="mb-2 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">${t('dm_noidb')}</div>`}
+  <label data-drop="auto" class="block border-2 border-dashed rounded-xl p-5 text-center text-sm text-slate-500 cursor-pointer hover:bg-slate-50 mb-3">📥 ${t('dm_global')}<input type="file" class="hidden" multiple data-file="auto" accept=".xls,.xlsx,.xlsm,.html,.htm,.json,application/json"></label>
+  ${chips?`<div class="flex flex-wrap items-start gap-1.5 mb-3">${chips}</div>`:''}
+  <div class="grid grid-cols-1 gap-2">${TYPES.map(dmCard).join('')}</div>
+  ${sesBox()}
+  <div class="flex gap-2 mt-4"><button data-act="excel" class="flex-1 px-3 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium">⬇ ${t('excel')}</button><button data-act="clear" class="flex-1 px-3 py-2 rounded-lg text-sm font-medium ${S.ui.clr?'bg-red-600 text-white':'bg-slate-100 text-slate-700'}">${S.ui.clr?t('dm_confirm'):'🗑 '+t('dm_clear')}</button></div></div>`;
+}
+/* ============ export ============ */
+function mkSheet(aoa){
+  const fx=[];let maxC=0;
+  const A=aoa.map((r,ri)=>{maxC=Math.max(maxC,r.length-1);return r.map((v,ci)=>{if(v&&typeof v==='object'){fx.push([ri,ci,v]);return null}return v})});
+  const ws=XLSX.utils.aoa_to_sheet(A);
+  fx.forEach(([r,c,v])=>{const a=XLSX.utils.encode_cell({r,c});ws[a]='d' in v?{t:'n',v:v.d+25569,z:'dd/mm/yyyy'}:{t:'n',v:v.v,z:v.z||'#,##0'}});
+  Object.keys(ws).forEach(k=>{if(k[0]!=='!'&&ws[k].t==='n'&&!ws[k].z)ws[k].z='#,##0'});
+  ws['!ref']=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:Math.max(0,A.length-1),c:maxC}});
+  ws['!cols']=[{wch:40}];
+  return ws;
+}
+function exportXlsx(){
+  try{
+    if(!window.XLSX)throw new Error('xlsx');
+    if(!M.ok||!M.products.length){toast(t('empty'),true);return}
+    const ps=sorted(M.products,'cat'),dt=(dn)=>dn==null?null:{d:Math.floor(dn)};
+    const R=[[t('c_prod'),t('c_now'),t('c_libre'),t('c_cal'),t('c_res'),t('c_blo'),t('c_cov'),t('c_so'),t('c_rest')]];
+    ps.forEach(p=>R.push([p.name,p.now,p.libre,p.cal,p.res,p.bloq,p.ign||p.launch?null:{v:+p.covI.toFixed(1),z:'0.0'},p.ign?null:dt(p.stockI),p.ign||!p.nextArr?null:dt(p.nextArr.bdn)]));
+    const G=[[t('c_prod'),t('c_today')].concat(M.months.map(m=>fmm(m.y,m.m)),[t('c_so'),t('c_covto')])];
+    ps.forEach(p=>G.push([p.name,p.now].concat(p.resO.eom.map(v=>Math.round(v)),[p.ign?null:dt(p.stockO),p.ign||p.launch?null:dt(M.d0+p.covO*MD)])));
+    /* Hoja Caducidad: unidades que se bloquean sin consumirse por producto y mes (como en Evolución stock) */
+    const X=[[t('c_prod')].concat(M.months.map(m=>fmm(m.y,m.m)),[t('units')])];
+    ps.forEach(p=>{const v=p.resO.lossM.map(q=>p.ign||p.launch||!(q>0.5)?null:Math.round(q));X.push([p.name].concat(v,[v.reduce((s,q)=>s+(q||0),0)||null]))});
+    const Lr=[[t('c_prod'),t('lotsT'),t('units'),'Cad.',t('tip_blocked'),'Origen',t('tip_iso')]];
+    ps.forEach(p=>{p.resO.all.forEach(l=>Lr.push([p.name,l.id,Math.round(l.q),dt(l.exp0),dt(l.block0),l.po?'PO':'Stock',p.ign?null:dt(l.depl)]));p.blockedL.forEach(l=>Lr.push([p.name,l.id,Math.round(l.q),dt(l.exp),dt(l.block),'🔒',null]))});
+    const wb=XLSX.utils.book_new();
+    const O=[[t('c_prod'),t('pl_orig'),t('pl_cur'),t('pl_date'),t('units'),t('pl_status'),'↔','⊘']];
+    ps.forEach(p=>p.orders.slice().sort((a,b)=>a.bdn-b.bdn).forEach(o=>O.push([p.name,fmk(o.orig),fmk(o.month),dt(o.bdn),o.qty,t(OSK[o.status]),o.moved?'↔':'',o.hid?'⊘':''])));
+    XLSX.utils.book_append_sheet(wb,mkSheet(R),'Resumen');XLSX.utils.book_append_sheet(wb,mkSheet(G),'Evolución stock');XLSX.utils.book_append_sheet(wb,mkSheet(X),'Caducidad');XLSX.utils.book_append_sheet(wb,mkSheet(O),'Planning');XLSX.utils.book_append_sheet(wb,mkSheet(Lr),'Lotes');
+    const n=new Date();XLSX.writeFile(wb,'stock_oves_'+n.getFullYear()+p2(n.getMonth()+1)+p2(n.getDate())+'.xlsx');
+  }catch(e){toast(t(e.message==='xlsx'?'err_xlsx':'err_export'),true)}
+}
+/* Exporta el plan de pedidos con los cambios del Planning en el mismo formato que el PO Plan: hoja 'Calendar' (Product + meses; color de celda = estado) y hoja 'Product description'. Se puede volver a importar en Datos. Los pedidos ocultos (👁) se exportan con su estado normal: ocultar es solo una simulación. */
+async function exportPO(){
+  try{
+    if(!window.ExcelJS)throw new Error('xlsx');
+    if(!M.ok||!M.products.length){toast(t('empty'),true);return}
+    const ps=sorted(M.products.concat(M.hiddenP||[]),'cat'),defs=[];let minK=null,maxK=null;
+    ps.forEach(p=>{
+      const g=new Map();
+      p.orders.forEach(o=>{const n=o.pn||p.poName;if(!g.has(n))g.set(n,[]);g.get(n).push(o);if(!minK||o.month<minK)minK=o.month;if(!maxK||o.month>maxK)maxK=o.month});
+      g.forEach((os,n)=>defs.push({n,os}));
+    });
+    if(!defs.length){toast(t('pl_noexp'),true);return}
+    const mons=[];{let [y,m]=minK.split('-').map(Number);m--;const [ey,em]=maxK.split('-').map(Number);while(y<ey||(y===ey&&m<=em-1)){mons.push(mk(y,m));m++;if(m>11){m=0;y++}}}
+    const lab=k=>{const [y,m]=k.split('-').map(Number);return MON.en[m-1]+'-'+String(y).slice(2)};
+    /* Colores = los que lee parsePO: verde confirmada · amarillo sin confirmar · rosa retrasada · rojo cancelada · sin color = sin info */
+    const FILL={conf:'FF92D050',unconf:'FFFFFFA3',delay:'FFFFC1C1',cancel:'FFFF0000'};
+    const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('Calendar',{views:[{state:'frozen',xSplit:1,ySplit:1}]});
+    const hr=ws.addRow(['Product'].concat(mons.map(lab)));hr.font={bold:true};hr.alignment={horizontal:'center'};hr.getCell(1).alignment={horizontal:'left'};
+    ws.getColumn(1).width=44;for(let i=0;i<mons.length;i++)ws.getColumn(i+2).width=11;
+    defs.forEach(d=>{
+      const by={};d.os.forEach(o=>{(by[o.month]||(by[o.month]=[])).push(o)});
+      const nr=Math.max(...Object.values(by).map(a=>a.length));
+      for(let k=0;k<nr;k++){
+        const row=ws.addRow([d.n]);
+        mons.forEach((mo,i)=>{
+          const o=(by[mo]||[])[k];if(!o)return;
+          const c=row.getCell(i+2);c.value=Math.round(o.qty);c.numFmt='#,##0';c.alignment={horizontal:'center'};
+          if(FILL[o.status])c.fill={type:'pattern',pattern:'solid',fgColor:{argb:FILL[o.status]}};
+          const nt=[o.added?t('pl_addtag'):'',o.moved?t('pl_from')+' '+fmk(o.orig):'',o.qchg?t('pl_qty0')+' '+fmt(o.qty0):''].filter(Boolean).join(' · ');if(nt)c.note=nt;
+        });
+      }
+    });
+    const ds=(S.docs.po&&S.docs.po.descs)||[];
+    if(ds.length){
+      const w2=wb.addWorksheet('Product description'),h2=w2.addRow(['Product description','Shelf life month','Rx/OTC']);h2.font={bold:true};
+      ds.forEach(x=>w2.addRow([x.name,x.shelfM||null,x.cat||null]));
+      w2.getColumn(1).width=44;w2.getColumn(2).width=18;w2.getColumn(3).width=10;
+    }
+    const ch=[];
+    ps.forEach(p=>{
+      p.orders.forEach(o=>{
+        if(o.added)ch.push([p.name,t('pl_chg_added'),null,fmk(o.month),Math.round(o.qty),t(OSK[o.status])]);
+        else{
+          if(o.moved)ch.push([p.name,t('pl_chg_moved'),fmk(o.orig),fmk(o.month),Math.round(o.qty),t(OSK[o.status])]);
+          if(o.qchg)ch.push([p.name,t('pl_chg_qty'),fmk(o.orig),fmk(o.month),fmt(o.qty0)+' → '+fmt(o.qty),t(OSK[o.status])]);
+          if(o.status!==o.base)ch.push([p.name,t('pl_chg_status'),fmk(o.orig),fmk(o.month),Math.round(o.qty),t(OSK[o.base])+' → '+t(OSK[o.status])]);
+        }
+      });
+      (p.delOrders||[]).forEach(o=>ch.push([p.name,t('pl_chg_deleted'),fmk(o.orig),null,Math.round(o.qty),t(OSK[o.status])]));
+    });
+    if(ch.length){
+      const w3=wb.addWorksheet(t('pl_chg_sheet')),h3=w3.addRow([t('c_prod'),t('pl_chg'),t('pl_orig'),t('pl_new_m'),t('units'),t('pl_status')]);h3.font={bold:true};
+      ch.forEach(r=>w3.addRow(r));
+      w3.getColumn(1).width=44;[2,3,4,5,6].forEach(i=>{w3.getColumn(i).width=18});
+    }
+    const buf=await wb.xlsx.writeBuffer(),n=new Date();
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    a.download='OVES_PO_Plan_'+n.getFullYear()+p2(n.getMonth()+1)+p2(n.getDate())+'.xlsx';
+    document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+    toast(t('pl_exported'));
+  }catch(e){console.error(e);toast(t(e.message==='xlsx'?'err_xlsx':'err_export'),true)}
+}
+/* Exporta un Excel con todos los pedidos activos que deben llegar en el mes actual (columna marcada en azul en Planning) */
+async function exportPOMonth(){
+  try{
+    if(!window.ExcelJS)throw new Error('xlsx');
+    if(!M.ok||!M.products.length){toast(t('empty'),true);return}
+    const [ty,tm]=ymd(M.today),curK=mk(ty,tm),C=calCols(),ti=(ty-C.sy)*12+tm-C.sm;
+    const match=(ti>=0&&ti<C.n)?(o=>o.mi===ti):(o=>o.month===curK);
+    const items=[];
+    sorted(M.products.filter(p=>!p.ign),'cat').forEach(p=>{
+      p.orders.filter(o=>!o.off&&match(o)).sort((a,b)=>a.arrDn-b.arrDn||b.qty-a.qty).forEach(o=>items.push({p,o}));
+    });
+    if(!items.length){toast(t('pl_expm_none'),true);return}
+    const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet(fmm(ty,tm),{views:[{state:'frozen',ySplit:1}]});
+    const hr=ws.addRow([t('c_prod'),t('pl_code'),t('pl_grp'),t('pl_expm_dt'),t('pl_expm_qty'),t('pl_obs')]);
+    hr.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF0F172A'}};hr.font={bold:true,color:{argb:'FFFFFFFF'}};
+    ws.columns=[{width:40},{width:16},{width:14},{width:18},{width:15},{width:34}];
+    let tot=0;
+    items.forEach(({p,o})=>{
+      const q=Math.round(o.qty);tot+=q;
+      const grp=p.grp==='Muestras'?t('grp_samples'):p.grp;
+      const obs=[o.late?t('pl_late'):'',o.moved?t('pl_from')+' '+fmk(o.orig):'',o.qchg?t('pl_qty0')+' '+fmt(o.qty0):'',o.added?t('pl_addtag'):''].filter(Boolean).join(' · ');
+      const row=ws.addRow([p.name,String(p.code),grp,fmk(o.month),q,obs]);
+      row.getCell(2).alignment={horizontal:'center'};
+      row.getCell(4).alignment={horizontal:'center'};
+      row.getCell(5).numFmt='#,##0';row.getCell(5).alignment={horizontal:'right'};
+    });
+    const tr=ws.addRow([t('pl_totcol')+' ('+items.length+' '+t('pl_orders')+')','','','',tot,'']);
+    tr.font={bold:true};tr.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF8FAFC'}};
+    tr.getCell(5).numFmt='#,##0';tr.getCell(5).alignment={horizontal:'right'};
+    const buf=await wb.xlsx.writeBuffer();
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    a.download=t('pl_expm_fn')+ty+p2(tm+1)+'.xlsx';
+    document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+    toast(t('pl_expm_ok'));
+  }catch(e){console.error(e);toast(t(e.message==='xlsx'?'err_xlsx':'err_export'),true)}
+}
+/* ============ render ============ */
+function renderHead(){
+  const tabs=[['res','tab_res'],['det','tab_det'],['plan','tab_plan'],['evo','tab_evo'],['log','tab_log']].map(([k,l])=>`<button data-act="tab" data-v="${k}" class="px-3 py-1.5 rounded-md text-sm font-medium ${S.tab===k?'bg-white text-slate-900':'text-slate-300 hover:bg-slate-800'}">${t(l)}</button>`).join('');
+  const sd=(S.docs.lot||S.docs.mat)&&M.ok?`<span class="text-xs text-slate-300 whitespace-nowrap">${t('stockAt')} ${fd(M.d0)}</span>`:'';
+  const num=(k,l,min,max)=>`<label class="flex items-center justify-between gap-3 text-xs text-slate-600">${t(l)}<input type="number" min="${min}" max="${max}" value="${S.set[k]}" data-ch="${k}" class="w-16 border rounded px-1 py-0.5 text-slate-800"></label>`;
+  el('head').innerHTML=`<div class="flex flex-wrap items-center gap-3 px-3 sm:px-4 py-2"><div class="font-semibold tracking-tight flex items-center gap-1.5"><span>💊 OVES</span><span class="text-sky-400">stock</span><span class="text-[10px] text-slate-400 font-normal">v6.9</span></div><nav class="flex gap-1">${tabs}</nav>
+  <div class="ml-auto flex flex-wrap items-center gap-3 text-sm">
+   <select data-ch="lang" title="${esc(t('lang'))}" class="bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-xs"><option value="es" ${S.set.lang==='es'?'selected':''}>ES</option><option value="en" ${S.set.lang==='en'?'selected':''}>EN</option><option value="it" ${S.set.lang==='it'?'selected':''}>IT</option></select>
+   <label class="flex items-center gap-1.5 cursor-pointer text-xs"><input type="checkbox" data-ch="ign" ${S.set.ign?'checked':''} class="sr-only peer"><span class="w-8 h-4 rounded-full bg-slate-600 peer-checked:bg-emerald-500 relative after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:bg-white after:rounded-full peer-checked:after:translate-x-4 after:transition"></span>${t('ignore')}</label>
+   ${sd}
+   <button data-act="gear" class="w-8 h-8 rounded-lg hover:bg-slate-800" title="${esc(t('settings'))}">⚙</button>
+   <button data-act="data" class="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-sm font-medium">🗂 ${t('data')}</button></div></div>
+  <div ${S.ui.gear?'':'hidden'} class="absolute right-28 top-12 z-40 bg-white text-slate-800 rounded-xl shadow-xl border p-3 w-72 space-y-2">${num('safM','set_safm',1,24)}<label class="flex items-center justify-between gap-2 text-xs text-slate-600">${t('set_safmode')}<select data-ch="safMode" class="border rounded px-1.5 py-0.5 text-xs text-slate-800 bg-white"><option value="roll" ${S.set.safMode!=='avg'?'selected':''}>${t('saf_roll')}</option><option value="avg" ${S.set.safMode==='avg'?'selected':''}>${t('saf_avg')}</option></select></label><hr class="border-slate-100">${num('safety','set_safety',1,24)}${num('look','set_look',1,24)}</div>`;
+}
+/* Modal para añadir un pedido a mano (mes + cantidad + estado) */
+function renderAdd(){
+  const box=el('addm');if(!box)return;const a=S.ui.add;
+  if(!a){box.innerHTML='';return}
+  const p=M.products.find(x=>x.code===a.code);if(!p){S.ui.add=null;box.innerHTML='';return}
+  const C=calCols(),mo=[];for(let i=0;i<C.n;i++){const [y,m]=colYM(C,i);mo.push(`<option value="${i}" ${i===a.mi?'selected':''}>${fmm(y,m)}</option>`)}
+  const lab='block text-xs text-slate-600',inp='mt-1 w-full border rounded px-2 py-1.5 text-sm text-slate-800';
+  box.innerHTML=`<div id="addo" class="fixed inset-0 z-[55] bg-black/40 flex items-center justify-center p-4"><form id="addf" class="bg-white rounded-xl shadow-2xl p-4 w-80 space-y-3"><div><div class="font-semibold text-sm">${t('pl_new')}</div><div class="text-xs text-slate-500 truncate" title="${esc(p.name)}">${esc(p.name)}</div></div><label class="${lab}">${t('pl_month')}<select id="addmo" class="${inp}">${mo.join('')}</select></label><label class="${lab}">${t('pl_qty')}<input id="addq" type="number" min="1" step="1" required class="${inp}"></label><label class="${lab}">${t('pl_status')}<select id="adds" class="${inp}">${['unconf','conf','delay','noinfo'].map(k=>`<option value="${k}" ${k===a.st?'selected':''}>${t(OSK[k])}</option>`).join('')}</select></label><div class="flex justify-end gap-2 pt-1"><button type="button" data-act="addx" class="px-3 py-1.5 rounded-lg bg-slate-100 text-sm">${t('pl_cancel')}</button><button type="submit" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-sm font-medium">${t('pl_create')}</button></div></form></div>`;
+  const q=el('addq');if(q)q.focus();
+}
+function render(){
+  killCharts();
+  const ae=document.activeElement,fid=ae&&ae.id,fpos=ae&&ae.selectionStart;
+  const cw0=el('calwrap'),csl=cw0?cw0.scrollLeft:0,cst=cw0?cw0.scrollTop:0;
+  document.documentElement.lang=S.set.lang;
+  renderHead();
+  let html='';
+  try{html=S.tab==='det'?viewDet():S.tab==='plan'?viewPlan():S.tab==='evo'?viewEvo():S.tab==='log'?viewLog():viewRes()}catch(e){html=`<div class="p-6 text-red-600 text-sm">${esc(e.message)}</div>`;console.error(e)}
+  el('main').innerHTML=html;
+  {const cw1=el('calwrap');if(cw1){cw1.scrollLeft=csl;cw1.scrollTop=cst}}
+  try{if(S.tab==='res')drawCov();else if(S.tab==='det')drawDet()}catch(e){console.error(e)}
+  renderDrawer();renderAdd();renderExp();
+  if(fid){const n=el(fid);if(n){n.focus();try{n.setSelectionRange(fpos,fpos)}catch(e){}}}
+}
+function rebuild(){try{build()}catch(e){console.error(e);M={ok:false,products:[],months:[],unlinked:[],mism:[]};toast(e.message,true)}render()}
+/* ============ ingest ============ */
+async function ingestFiles(files,force){
+  const msgs=[];let err=false;
+  for(const f of files){
+    try{
+      if(/\.json$/i.test(f.name)){await importSession(f);msgs.push('✔ '+t('ses_imported'));continue}
+      const r=await parseFile(f);
+      if(force&&force!=='auto'&&r.type!==force){msgs.push(f.name+': '+t('err_type'));err=true;continue}
+      if(r.type==='lot'){S.hist=(S.hist||[]).concat([{ts:r.doc.loaded,date:r.doc.date,rows:r.doc.rows.map(x=>[x.code,x.lote,x.exp,x.libre+x.cal])}]).slice(-60);await dbSet('hist',S.hist)}
+      S.docs[r.type]=r.doc;await dbSet('doc_'+r.type,r.doc);
+      if(r.type==='po'){S.mv={};await dbDel('mv');S.hid={};await dbDel('hid');S.del={};await dbDel('del');S.add=[];await dbDel('add');S.qd={};await dbDel('qd');S.ov={};await dbDel('ov')}
+      msgs.push('✔ '+t('dm_'+r.type));
+    }catch(e){err=true;msgs.push(f.name+': '+t(e.message==='unknown'?'err_unknown':e.message==='xlsx'?'err_xlsx':e.message==='session'?'err_session':'err_read'))}
+  }
+  if(msgs.length)toast(msgs.join(' · '),err);
+  rebuild();
+}
+/* ============ events ============ */
+function act(a){
+  const d=a.dataset,k=d.act;
+  if(k==='tab'){S.tab=d.v;S.ui.gear=false;render();window.scrollTo(0,0)}
+  else if(k==='fst'){S.set.fSt=d.v;saveSet();render()}
+  else if(k==='fgrp'){S.set.fGrp=S.set.fGrp===d.v?'':d.v;saveSet();render()}
+  else if(k==='phide'){S.set.hid=S.set.hid||{};S.set.hid[d.code]=true;saveSet();rebuild()}
+  else if(k==='pshow'){if(S.set.hid)delete S.set.hid[d.code];saveSet();rebuild()}
+  else if(k==='pshowall'){S.set.hid={};S.ui.hl=false;saveSet();rebuild()}
+  else if(k==='phlist'){S.ui.hl=!S.ui.hl;render()}
+  else if(k==='pfc'){S.set.pFc=d.v==='1';saveSet();render()}
+  else if(k==='piso'){S.set.pIso=d.v==='1';saveSet();render()}
+  else if(k==='open'){S.sel=d.code;S.tab='det';render();window.scrollTo(0,0)}
+  else if(k==='nav'){const pl=sorted(M.products,'cat');const i=pl.findIndex(x=>x.code===S.sel);if(pl.length){S.sel=pl[(i+ +d.d+pl.length)%pl.length].code;render()}}
+  else if(k==='data'){S.ui.drawer=true;S.ui.gear=false;render()}
+  else if(k==='close'){S.ui.drawer=false;render()}
+  else if(k==='gear'){S.ui.gear=!S.ui.gear;renderHead()}
+  else if(k==='chipU'){S.ui.chipU=!S.ui.chipU;renderDrawer()}
+  else if(k==='chipM'){S.ui.chipM=!S.ui.chipM;renderDrawer()}
+  else if(k==='rm'){S.docs[d.type]=null;dbDel('doc_'+d.type);rebuild()}
+  else if(k==='excel')exportXlsx();
+  else if(k==='poexp')exportPO();
+  else if(k==='pomexp')exportPOMonth();
+  else if(k==='omv'){const f=allOrders().find(x=>x.o.key===d.key);if(f)moveOrder(d.key,f.o.mi+ +d.d)}
+  else if(k==='orst'){let ch=false;if(S.mv[d.key]!=null){delete S.mv[d.key];dbSet('mv',S.mv);ch=true}if(S.qd[d.key]!=null){delete S.qd[d.key];dbSet('qd',S.qd);ch=true}if(S.ov[d.key]!=null){delete S.ov[d.key];dbSet('ov',S.ov);ch=true}if(ch)rebuild()}
+  else if(k==='ohid'){if(S.hid[d.key])delete S.hid[d.key];else S.hid[d.key]=true;dbSet('hid',S.hid);rebuild()}
+  else if(k==='orstall'){S.mv={};S.hid={};S.del={};S.add=[];S.qd={};S.ov={};dbDel('mv');dbDel('hid');dbDel('del');dbDel('add');dbDel('qd');dbDel('ov');rebuild()}
+  else if(k==='odel'){const f=allOrders().find(x=>x.o.key===d.key);if(f){if(f.o.added){S.add=S.add.filter(a=>'add|'+a.id!==d.key);delete S.mv[d.key];delete S.hid[d.key];delete S.ov[d.key];dbSet('add',S.add);dbSet('mv',S.mv);dbSet('hid',S.hid);dbSet('ov',S.ov)}else{S.del[d.key]=true;dbSet('del',S.del)}rebuild()}}
+  else if(k==='oundel'){delete S.del[d.key];dbSet('del',S.del);rebuild()}
+  else if(k==='oadd'){S.ui.add={code:d.code,mi:+d.i,st:'unconf'};renderAdd()}
+  else if(k==='addx'){S.ui.add=null;renderAdd()}
+  else if(k==='trash'){S.ui.trash=!S.ui.trash;render()}
+  else if(k==='sesexp'){if(!M.ok||!M.products.length){toast(t('empty'),true);return}S.ui.exp={ed:S.set.editor||'',note:''};renderExp()}
+  else if(k==='sesx'){S.ui.exp=null;renderExp()}
+  else if(k==='logsel'){S.ui.logSel=d.id;render()}
+  else if(k==='logv'){S.ui.logv=d.v;render()}
+  else if(k==='clear'){
+    if(!S.ui.clr){S.ui.clr=true;renderDrawer();setTimeout(()=>{S.ui.clr=false;renderDrawer()},3000)}
+     else{S.ui.clr=false;TYPES.forEach(x=>{S.docs[x]=null;dbDel('doc_'+x)});S.hist=[];dbDel('hist');S.ov={};dbDel('ov');S.mv={};dbDel('mv');S.hid={};dbDel('hid');S.del={};dbDel('del');S.add=[];dbDel('add');S.qd={};dbDel('qd');S.links={};dbDel('links');S.log=[];dbDel('log');rebuild()}
+  }
+}
+document.addEventListener('click',e=>{
+  const a=e.target.closest('[data-act]');
+  if(a){if(e.target.closest('select')&&a.dataset.act==='open')return;act(a);return}
+  if(S.ui.gear&&!e.target.closest('#head')){S.ui.gear=false;renderHead()}
+  if(e.target.id==='ov'){S.ui.drawer=false;render()}
+  if(e.target.id==='addo'){S.ui.add=null;renderAdd()}
+});
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('[data-act="open"][role="button"]')){e.preventDefault();act(e.target)}if(e.key==='Escape'&&S.ui.add){S.ui.add=null;renderAdd()}else if(e.key==='Escape'&&S.ui.drawer){S.ui.drawer=false;render()}});
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.ui.q=e.target.value;render()}});
+/* Al editar la cantidad dentro de un pedido: desactiva el arrastre del contenedor mientras el campo tiene el foco y selecciona el valor */
+document.addEventListener('focusin',e=>{const x=e.target;if(x&&x.matches&&x.matches('[data-ch="oqty"]')){const c=x.closest('[data-ord]');if(c)c.draggable=false;x.select()}});
+document.addEventListener('focusout',e=>{const x=e.target;if(x&&x.matches&&x.matches('[data-ch="oqty"]')){const c=x.closest('[data-ord]');if(c)c.draggable=true}});
+document.addEventListener('submit',e=>{
+  if(!e.target||e.target.id!=='addf')return;e.preventDefault();
+  const a=S.ui.add;if(!a)return;
+  const q=Math.round(cleanNumber(el('addq').value)),mi=parseInt(el('addmo').value,10),st=el('adds').value;
+  if(!(q>0)){toast(t('pl_qty'),true);return}
+  const C=calCols(),[y,m]=colYM(C,Math.max(0,Math.min(C.n-1,isNaN(mi)?a.mi:mi)));
+  S.add.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),code:a.code,month:mk(y,m),qty:q,status:st});
+  dbSet('add',S.add);S.ui.add=null;rebuild();
+});
+document.addEventListener('change',e=>{
+  const x=e.target,f=x.dataset;
+  if(f.file){const fl=[...x.files];x.value='';if(fl.length)ingestFiles(fl,f.file);return}
+  const c=f.ch;if(!c)return;
+  if(c==='lang'){S.set.lang=x.value;saveSet();render()}
+  else if(c==='ign'){S.set.ign=x.checked;saveSet();rebuild()}
+  else if(c==='sort'){S.set.sort=x.value;saveSet();render()}
+  else if(c==='sel'){S.sel=x.value;render()}
+  else if(c==='safety'||c==='look'||c==='over'||c==='safM'){const v=Math.max(1,Math.min(48,parseInt(x.value,10)||1));S.set[c]=v;saveSet();rebuild()}
+  else if(c==='safMode'){S.set.safMode=x.value==='avg'?'avg':'roll';saveSet();rebuild()}
+  else if(c==='ost'){S.ov[f.key]=x.value;dbSet('ov',S.ov);rebuild()}
+  else if(c==='oqty'){
+    const v=Math.round(cleanNumber(x.value));
+    if(!(v>0)){toast(t('pl_qty'),true);render();return}
+    const g=allOrders().find(z=>z.o.key===f.key);if(!g)return;
+    if(g.o.added){const a=S.add.find(z=>'add|'+z.id===f.key);if(a){a.qty=v;dbSet('add',S.add)}}
+    else{if(v===g.o.qty0)delete S.qd[f.key];else S.qd[f.key]=v;dbSet('qd',S.qd)}
+    rebuild();
+  }
+  else if(c==='sdate'){const d=S.docs[f.type];if(d&&isoDn(x.value)!=null){d.date=x.value;dbSet('doc_'+f.type,d);if(f.type==='lot'&&S.hist.length){S.hist[S.hist.length-1].date=x.value;dbSet('hist',S.hist)}rebuild()}}
+  else if(c==='link'){if(x.value){S.links[f.k]=x.value;dbSet('links',S.links);rebuild()}}
+});
+['dragenter','dragover'].forEach(ev=>window.addEventListener(ev,e=>{e.preventDefault();let z=e.target.closest&&e.target.closest('[data-drop],[data-cell]');if(z&&z.hasAttribute('data-cell')&&(!DRAG.key||z.dataset.code!==DRAG.code))z=null;document.querySelectorAll('.dz-over').forEach(n=>n.classList.remove('dz-over'));if(z)z.classList.add('dz-over')}));
+window.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.querySelectorAll('.dz-over').forEach(n=>n.classList.remove('dz-over'))});
+window.addEventListener('drop',e=>{
+  e.preventDefault();document.querySelectorAll('.dz-over').forEach(n=>n.classList.remove('dz-over'));
+  if(DRAG.key){const c=e.target.closest&&e.target.closest('[data-cell]'),k=DRAG.key,cd=DRAG.code;DRAG.key=null;DRAG.code=null;if(c&&c.dataset.code===cd)moveOrder(k,+c.dataset.i);return}
+  const z=e.target.closest&&e.target.closest('[data-drop]'),files=[...(e.dataTransfer?e.dataTransfer.files:[])];
+  if(files.length)ingestFiles(files,z?z.dataset.drop:'auto');
+});
+document.addEventListener('dragstart',e=>{const c=e.target.closest&&e.target.closest('[data-ord]');if(c){DRAG.key=c.dataset.ord;DRAG.code=c.dataset.code;if(e.dataTransfer){e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',c.dataset.ord)}catch(x){}}}});
+document.addEventListener('dragend',()=>{DRAG.key=null;DRAG.code=null;document.querySelectorAll('.dz-over').forEach(n=>n.classList.remove('dz-over'))});
+/* ============ SESIÓN COMPARTIDA (.json) + HISTORIAL ============ */
+/* El .json lleva: los 5 documentos cargados (FC, PO Plan, Stock por material, Stock por lote, ItemList), los cambios del Planning (mover/cantidad/estado/añadir/eliminar/ocultar), vínculos manuales, productos ocultos, ajustes de cálculo, el historial de stock por lote y el LOG de versiones publicadas (editor + fecha + comentario + planning completo de cada versión y sus cambios). */
+function fdtf(ts){const d=new Date(ts);return p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+d.getFullYear()+' '+p2(d.getHours())+':'+p2(d.getMinutes())}
+function allProds(){return M.products.concat(M.hiddenP||[])}
+/* Planning efectivo actual: todos los pedidos vigentes (con sus cambios), incluidos los de productos ocultos; los ocultos con 👁 se guardan con su estado real porque ocultar es solo una simulación */
+function snapNow(){
+  const cur=[],names={};
+  allProds().forEach(p=>{names[p.code]=p.name;p.orders.forEach(o=>cur.push({k:o.key,c:p.code,m:o.month,q:Math.round(o.qty),s:o.status}))});
+  return {cur,names};
+}
+/* Planning original tal como llegó en el PO Plan (antes de cualquier cambio): base de la primera versión */
+function snapBase(){
+  const b=[];
+  allProds().forEach(p=>{p.orders.filter(o=>!o.added).forEach(o=>b.push({k:o.key,c:p.code,m:o.orig,q:Math.round(o.qty0),s:o.base}));(p.delOrders||[]).forEach(o=>b.push({k:o.key,c:p.code,m:o.orig,q:Math.round(o.qty0),s:o.base}))});
+  return b;
+}
+function diffSnap(a,b){
+  const ma=new Map(a.map(x=>[x.k,x])),mb=new Map(b.map(x=>[x.k,x])),add=[],del=[],chg=[];
+  mb.forEach((x,k)=>{const y=ma.get(k);if(!y)add.push(x);else if(y.m!==x.m||y.q!==x.q||y.s!==x.s)chg.push({k,c:x.c,f:y,t:x})});
+  ma.forEach((y,k)=>{if(!mb.has(k))del.push(y)});
+  return {add,del,chg};
+}
+function chgTxt(c){const p=[];if(c.f.m!==c.t.m)p.push(fmk(c.f.m)+' → '+fmk(c.t.m));if(c.f.q!==c.t.q)p.push(fmt(c.f.q)+' → '+fmt(c.t.q)+' '+t('units'));if(c.f.s!==c.t.s)p.push(t(OSK[c.f.s])+' → '+t(OSK[c.t.s]));return p.join(' · ')}
+function logBadges(d){const n=d.add.length+d.chg.length+d.del.length;return (d.add.length?`<span class="px-1.5 rounded-full bg-sky-100 text-sky-700">+${d.add.length}</span>`:'')+(d.chg.length?`<span class="px-1.5 rounded-full bg-orange-100 text-orange-700">✎${d.chg.length}</span>`:'')+(d.del.length?`<span class="px-1.5 rounded-full bg-red-100 text-red-700">✕${d.del.length}</span>`:'')+(n?'':`<span class="text-slate-400 font-normal">${t('log_nochg')}</span>`)}
+function sesBox(){
+  const last=S.log[S.log.length-1];
+  return `<div class="mt-4 p-3 border rounded-xl bg-slate-50"><div class="text-xs font-semibold text-slate-600 mb-2">🔗 ${t('ses_title')}</div>${last?`<div class="text-[11px] text-slate-500 mb-2">${t('ses_last')}: <b>${esc(last.ed)}</b> · ${fdtf(last.ts)}${last.note?' · '+esc(last.note):''}</div>`:''}<div class="flex gap-2"><button data-act="sesexp" class="flex-1 px-3 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium">⬇ ${t('ses_export')}</button><label class="flex-1 px-3 py-2 rounded-lg bg-white border text-sm font-medium text-center cursor-pointer hover:bg-slate-100">⬆ ${t('ses_import')}<input type="file" class="hidden" data-file="auto" accept=".json,application/json"></label></div></div>`;
+}
+/* Ventana de exportación: pide iniciales (obligatorias) y comentario; muestra los cambios que se van a publicar */
+function renderExp(){
+  const box=el('expm');if(!box)return;const x=S.ui.exp;
+  if(!x||!M.ok){box.innerHTML='';return}
+  const last=S.log[S.log.length-1],d=diffSnap(lastSnap(last),snapNow().cur);
+  const lab='block text-xs text-slate-600',inp='mt-1 w-full border rounded px-2 py-1.5 text-sm text-slate-800';
+  box.innerHTML=`<div id="expo" class="fixed inset-0 z-[56] bg-black/40 flex items-center justify-center p-4"><form id="expf" class="bg-white rounded-xl shadow-2xl p-4 w-96 max-w-full space-y-3"><div class="font-semibold text-sm">${t('ses_export')}</div><div class="text-xs text-slate-600 flex flex-wrap items-center gap-2"><span>${last?t('ses_vs_last')+' ('+esc(last.ed)+' · '+fdtf(last.ts)+')':t('ses_vs_base')}:</span><span class="flex gap-1 text-[11px] font-semibold">${logBadges(d)}</span></div><label class="${lab}">${t('ses_ed')}<input id="exped" maxlength="5" required autocomplete="off" value="${esc(x.ed)}" placeholder="${esc(t('ses_ed_ph'))}" class="${inp} uppercase"></label><label class="${lab}">${t('ses_note')}<input id="expnote" maxlength="140" autocomplete="off" value="${esc(x.note)}" placeholder="${esc(t('ses_note_ph'))}" class="${inp}"></label><div class="flex justify-end gap-2 pt-1"><button type="button" data-act="sesx" class="px-3 py-1.5 rounded-lg bg-slate-100 text-sm">${t('pl_cancel')}</button><button type="submit" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-sm font-medium">⬇ ${t('ses_pub')}</button></div></form></div>`;
+  const q=el(x.ed?'expnote':'exped');if(q)q.focus();
+}
+/* Versión vigente = último planning publicado. lastSnap: instantánea con las claves ACTUALES de esa versión (base, si las claves cambiaron al fijarla; si no, snap) */
+function lastSnap(l){return l?(l.base||l.snap):snapBase()}
+function hasPlanChg(){return Object.keys(S.mv).length>0||Object.keys(S.qd).length>0||Object.keys(S.ov).length>0||Object.keys(S.del).length>0||Object.keys(S.hid).length>0||S.add.length>0}
+/* FIJAR el planning: incorpora los cambios (mover/cantidad/estado/añadidos/eliminados) dentro de los pedidos del PO Plan guardado y vacía las capas de cambios. Así el planning queda limpio (sin marcas) y es la nueva referencia para ↺ 'Restaurar plan original'. Los 👁 son solo simulación: se quitan y el pedido conserva su estado real. */
+function bakePlan(){
+  const ords=[];
+  allProds().forEach(p=>p.orders.forEach(o=>ords.push({name:o.pn||p.poName,month:o.month,qty:o.qty,status:o.status})));
+  const base=S.docs.po||{name:'PO Plan',loaded:Date.now(),orders:[],descs:[],n:0};
+  const orders=(M.orphO||[]).concat(ords);
+  S.docs.po=Object.assign({},base,{orders,n:orders.length});
+  S.ov={};S.mv={};S.hid={};S.del={};S.add=[];S.qd={};
+  dbSet('doc_po',S.docs.po);dbSet('ov',S.ov);dbSet('mv',S.mv);dbSet('hid',S.hid);dbSet('del',S.del);dbSet('add',S.add);dbSet('qd',S.qd);
+}
+function doExportSession(ed,note){
+  try{
+    const pre=snapNow(),last=S.log[S.log.length-1],prev=lastSnap(last);
+    const entry={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),ts:Date.now(),ed,note,sd:dnIso(M.d0),first:!last,snap:pre.cur,names:pre.names,d:diffSnap(prev,pre.cur)};
+    /* Se fija el planning y se reconstruye el modelo: a partir de aquí el planning aparece limpio */
+    bakePlan();build();
+    const nb=snapNow().cur,dd=diffSnap(pre.cur,nb);if(dd.add.length||dd.del.length||dd.chg.length)entry.base=nb;
+    const log=S.log.concat([entry]).slice(-60);
+    const obj={format:'oves-stock-session',version:1,app:'v6.9',exported:entry.ts,editor:ed,docs:S.docs,plan:{ov:S.ov,mv:S.mv,hid:S.hid,del:S.del,add:S.add,qd:S.qd},links:S.links,hidden:S.set.hid||{},settings:{ign:S.set.ign,safety:S.set.safety,look:S.set.look,over:S.set.over,safM:S.set.safM,safMode:S.set.safMode},hist:S.hist,log};
+    const n=new Date(),a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(obj)],{type:'application/json'}));
+    a.download='OVES_sesion_'+n.getFullYear()+p2(n.getMonth()+1)+p2(n.getDate())+'_'+p2(n.getHours())+p2(n.getMinutes())+'_'+ed+'.json';
+    document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+    S.log=log;dbSet('log',log);S.set.editor=ed;saveSet();S.ui.exp=null;S.ui.logSel=null;
+    render();toast(t('ses_exported'));
+  }catch(e){console.error(e);toast(t('err_export'),true)}
+}
+/* Importar: REEMPLAZA documentos, cambios del Planning, vínculos, ocultos, ajustes de cálculo y log por los del archivo (el idioma y los filtros personales no se tocan) */
+async function importSession(f){
+  let j;try{j=JSON.parse(await f.text())}catch(e){throw new Error('session')}
+  if(!j||j.format!=='oves-stock-session'||!j.docs||typeof j.docs!=='object')throw new Error('session');
+  for(const ty of TYPES){const d=j.docs[ty]||null;S.docs[ty]=d;if(d)await dbSet('doc_'+ty,d);else await dbDel('doc_'+ty)}
+  const p=j.plan||{};
+  S.ov=p.ov||{};S.mv=p.mv||{};S.hid=p.hid||{};S.del=p.del||{};S.add=Array.isArray(p.add)?p.add:[];S.qd=p.qd||{};
+  S.links=j.links||{};S.hist=Array.isArray(j.hist)?j.hist:[];S.log=Array.isArray(j.log)?j.log:[];
+  await Promise.all([dbSet('ov',S.ov),dbSet('mv',S.mv),dbSet('hid',S.hid),dbSet('del',S.del),dbSet('add',S.add),dbSet('qd',S.qd),dbSet('links',S.links),dbSet('hist',S.hist),dbSet('log',S.log)]);
+  const st=j.settings||{};['ign','safety','look','over','safM','safMode'].forEach(k=>{if(st[k]!==undefined)S.set[k]=st[k]});if(!S.set.safM)S.set.safM=S.set.safety||6;if(S.set.safMode!=='avg')S.set.safMode='roll';
+  S.set.hid=j.hidden||{};saveSet();
+  /* Compatibilidad: una sesión exportada con una versión anterior puede traer cambios sueltos; se fijan para que el planning aparezca limpio */
+  if(hasPlanChg()){
+    try{build();bakePlan();build();const last=S.log[S.log.length-1];if(last){const nb=snapNow().cur,dd=diffSnap(last.snap,nb);if(dd.add.length||dd.del.length||dd.chg.length){last.base=nb;await dbSet('log',S.log)}}}catch(e){console.error(e)}
+  }
+  S.ui.drawer=false;S.ui.logSel=null;
+}
+/* Pestaña HISTORIAL: versiones publicadas (quién, cuándo, qué cambió) y el planning de cada una */
+function logMatrix(e){
+  const d=e.d,names=e.names||{},chgBy=new Map(d.chg.map(c=>[c.k,c])),addSet=new Set(d.add.map(x=>x.k));
+  const all=e.snap.concat(d.del.map(x=>Object.assign({},x,{gone:true})));
+  if(!all.length)return '';
+  let mn=null,mx=null;all.forEach(x=>{if(!mn||x.m<mn)mn=x.m;if(!mx||x.m>mx)mx=x.m});
+  const mons=[];{let [y,m]=mn.split('-').map(Number);m--;const [ey,em]=mx.split('-').map(Number);while(y<ey||(y===ey&&m<=em-1)){mons.push(mk(y,m));m++;if(m>11){m=0;y++}}}
+  const ord=new Map(M.ok?sorted(allProds(),'cat').map((p,i)=>[p.code,i]):[]);
+  const codes=[...new Set(all.map(x=>x.c))].sort((a,b)=>(ord.has(a)?ord.get(a):999)-(ord.has(b)?ord.get(b):999)||String(names[a]||a).localeCompare(String(names[b]||b)));
+  const chip=x=>{
+    const c=OSC[x.s],ch=chgBy.get(x.k);
+    const ring=x.gone?'border-style:dashed;border-color:#dc2626;':(addSet.has(x.k)?'box-shadow:0 0 0 2px #38bdf8;':(ch?'box-shadow:0 0 0 2px #fb923c;':''));
+    const ttl=x.gone?t('log_deleted'):(ch?t('log_before')+': '+fmk(ch.f.m)+' · '+fmt(ch.f.q)+' · '+t(OSK[ch.f.s]):(addSet.has(x.k)?t('log_added'):t(OSK[x.s])));
+    return `<div class="rounded-md border-2 text-center text-[12px] font-semibold tabular-nums px-1 mb-1 ${x.gone?'line-through opacity-60':''}" style="border-color:${c};background:${x.gone?'transparent':c+'1a'};${ring}" title="${esc(ttl)}">${fmt(x.q)}</div>`;
+  };
+  const th=mons.map(k=>`<th class="px-1 py-1.5 text-xs font-semibold text-slate-500 min-w-[72px]">${fmk(k)}</th>`).join('');
+  const rows=codes.map(c=>{
+    const tot=all.filter(x=>x.c===c&&!x.gone&&x.s!=='cancel').reduce((s,x)=>s+x.q,0);
+    const cells=mons.map(k=>`<td class="align-top px-1 py-1 border-l border-slate-100">${all.filter(x=>x.c===c&&x.m===k).map(chip).join('')}</td>`).join('');
+    return `<tr class="border-t"><td class="sticky-l px-2 py-1.5 text-xs font-medium border-r max-w-[240px] truncate align-top" title="${esc(names[c]||c)}">${esc(names[c]||c)}</td>${cells}<td class="sticky-r px-3 py-1.5 text-right font-bold tabular-nums text-xs align-top">${fmt(tot)}</td></tr>`;
+  }).join('');
+  const leg=Object.keys(OSK).map(k=>`<span class="inline-flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${OSC[k]}"></span>${t(OSK[k])}</span>`).join('')+`<span class="inline-flex items-center gap-1"><span class="inline-block w-3 h-3 rounded border-2" style="border-color:#fb923c"></span>${t('log_leg_mod')}</span><span class="inline-flex items-center gap-1"><span class="inline-block w-3 h-3 rounded border-2" style="border-color:#38bdf8"></span>${t('log_leg_add')}</span><span class="inline-flex items-center gap-1"><span class="inline-block w-3 h-3 rounded border-2 border-dashed" style="border-color:#dc2626"></span>${t('log_leg_del')}</span>`;
+  return `<div class="flex flex-wrap gap-x-4 gap-y-1 mb-2 text-xs text-slate-600">${leg}</div><div class="bg-white rounded-xl shadow-sm overflow-auto" style="max-height:calc(100vh - 330px)"><table class="plan border-collapse w-full"><thead><tr><th class="sticky-l px-2 py-1.5 text-xs text-left text-slate-500">${t('c_prod')}</th>${th}<th class="sticky-r px-3 py-1.5 text-xs text-slate-500">${t('pl_totcol')}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function viewLog(){
+  const lg=S.log||[];
+  let pend='';
+  if(M.ok&&M.products.length){
+    const last=lg[lg.length-1],d=diffSnap(lastSnap(last),snapNow().cur),n=d.add.length+d.chg.length+d.del.length;
+    pend=`<div class="mb-3 flex flex-wrap items-center gap-3 text-sm"><span class="px-3 py-1 rounded-full font-medium ${n?'bg-amber-100 text-amber-800':'bg-emerald-100 text-emerald-700'}">${n?n+' '+t(last?'log_pending':'log_pending0'):t('log_uptodate')}</span>${n?`<span class="flex gap-1 text-xs font-semibold">${logBadges(d)}</span>`:''}<button data-act="sesexp" class="ml-auto px-3 py-1.5 rounded-lg bg-slate-900 text-white text-sm font-medium">⬇ ${t('ses_export')}</button></div>`;
+  }
+  if(!lg.length)return `<div class="p-4 max-w-6xl mx-auto">${pend}<div class="bg-white rounded-xl shadow-sm p-10 text-center text-slate-500">${t('log_none')}</div></div>`;
+  const sel=lg.find(e=>e.id===S.ui.logSel)||lg[lg.length-1],names=sel.names||{},nm=c=>names[c]||c;
+  const list=lg.slice().reverse().map((e,i)=>`<button data-act="logsel" data-id="${esc(e.id)}" class="w-full text-left px-3 py-2 border-b flex items-center gap-2 ${e.id===sel.id?'bg-sky-50':'hover:bg-slate-50'}"><span class="w-9 h-9 shrink-0 rounded-full bg-slate-900 text-white text-[11px] font-bold flex items-center justify-center">${esc(e.ed)}</span><span class="min-w-0 flex-1"><span class="block text-xs font-semibold text-slate-700">${fdtf(e.ts)}${i===0?' · '+t('log_latest'):''}</span><span class="block text-[11px] text-slate-500 truncate">${esc(e.note||'—')}</span><span class="flex gap-1 text-[10px] font-semibold mt-0.5">${logBadges(e.d)}</span></span></button>`).join('');
+  const v=S.ui.logv||'chg',d=sel.d;
+  const tabs=['chg','plan'].map(k=>`<button data-act="logv" data-v="${k}" class="px-3 py-1 rounded-md text-xs font-medium ${v===k?'bg-slate-900 text-white':'bg-slate-100 text-slate-700'}">${t('log_view_'+k)}</button>`).join('');
+  const ord=new Map(M.ok?sorted(allProds(),'cat').map((p,i)=>[p.code,i]):[]);
+  const TG={a:['log_added','bg-sky-100 text-sky-700'],d:['log_deleted','bg-red-100 text-red-700'],m:['log_modified','bg-orange-100 text-orange-700']};
+  const items=[].concat(d.add.map(x=>({c:x.c,g:'a',x:fmk(x.m)+' · '+fmt(x.q)+' '+t('units')+' · '+t(OSK[x.s])})),d.del.map(x=>({c:x.c,g:'d',x:fmk(x.m)+' · '+fmt(x.q)+' '+t('units')+' · '+t(OSK[x.s])})),d.chg.map(c=>({c:c.c,g:'m',x:chgTxt(c)})))
+    .sort((a,b)=>(ord.has(a.c)?ord.get(a.c):999)-(ord.has(b.c)?ord.get(b.c):999)||String(nm(a.c)).localeCompare(String(nm(b.c))));
+  const body=v==='plan'?logMatrix(sel):(items.length?`<div class="bg-white rounded-xl shadow-sm divide-y">${items.map(i=>`<div class="flex items-center gap-3 px-3 py-2 text-sm"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${TG[i.g][1]}">${t(TG[i.g][0])}</span><span class="font-medium text-slate-700 truncate flex-1" title="${esc(nm(i.c))}">${esc(nm(i.c))}</span><span class="text-xs text-slate-600 tabular-nums whitespace-nowrap">${i.x}</span></div>`).join('')}</div>`:`<div class="bg-white rounded-xl shadow-sm p-8 text-center text-slate-400 text-sm">${t('log_empty_chg')}</div>`);
+  const sdn=sel.sd?isoDn(sel.sd):null;
+  return `<div class="p-4 max-w-[1500px] mx-auto">${pend}<div class="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-3"><div class="bg-white rounded-xl shadow-sm overflow-auto self-start" style="max-height:calc(100vh - 170px)">${list}</div><div><div class="flex flex-wrap items-center gap-3 mb-3"><span class="w-10 h-10 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center">${esc(sel.ed)}</span><div><div class="font-semibold">${fdtf(sel.ts)}</div><div class="text-xs text-slate-500">${esc(sel.note||'')}${sdn!=null?(sel.note?' · ':'')+t('stockAt')+' '+fdY(sdn):''}${sel.first?' · '+t('log_base'):''}</div></div><div class="ml-auto flex gap-1">${tabs}</div></div>${body}</div></div></div>`;
+}
+document.addEventListener('input',e=>{const x=e.target;if(!S.ui.exp||!x)return;if(x.id==='exped')S.ui.exp.ed=x.value.toUpperCase();else if(x.id==='expnote')S.ui.exp.note=x.value});
+document.addEventListener('submit',e=>{
+  if(!e.target||e.target.id!=='expf')return;e.preventDefault();
+  const ed=(el('exped').value||'').trim().toUpperCase(),note=(el('expnote').value||'').trim();
+  if(!/^[A-Z0-9À-Ü]{2,5}$/.test(ed)){toast(t('ses_ed_err'),true);return}
+  doExportSession(ed,note);
+});
+document.addEventListener('click',e=>{if(e.target&&e.target.id==='expo'){S.ui.exp=null;renderExp()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.ui.exp){S.ui.exp=null;renderExp()}});
+/* ============ boot ============ */
+async function boot(){
+  renderHead();el('main').innerHTML=emptyState();
+  try{
+    await dbOpen();
+    for(const ty of TYPES)S.docs[ty]=(await dbGet('doc_'+ty))||null;
+    const st=await dbGet('set');if(st){Object.assign(S.set,st);S.set.sort='cat';if(!S.set.safM)S.set.safM=S.set.safety||6;if(S.set.safMode!=='avg')S.set.safMode='roll';saveSet()};
+    S.ov=(await dbGet('ov'))||{};S.mv=(await dbGet('mv'))||{};S.hid=(await dbGet('hid'))||{};S.del=(await dbGet('del'))||{};S.add=(await dbGet('add'))||[];S.qd=(await dbGet('qd'))||{};S.links=(await dbGet('links'))||{};S.hist=(await dbGet('hist'))||[];
+    S.log=(await dbGet('log'))||[];
+  }catch(e){console.error(e)}
+  if(!TYPES.some(k=>S.docs[k]))S.ui.drawer=true;
+  rebuild();
+}
+boot();
+})();
+</script>
+<style data-symbio-hidden-fix="1">[hidden]{display:none!important}</style></body>
+</html>
